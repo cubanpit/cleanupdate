@@ -1,9 +1,9 @@
 [Desktop Entry]
-Version=0.8.1
+Version=1.0
 Name=cleanupdate
 Type=Application
 Comment=Clean and Update System
-Comment[it]=Aggiorna e Pulisce il Sistema
+Comment[it]=Aggiorna e pulisce il sistema
 Terminal=true
 Exec=cleanupdate
 Icon=cleanupdate

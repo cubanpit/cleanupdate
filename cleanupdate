@@ -30,9 +30,9 @@
 # -o pipefail: Pipe redirection raise an error if any command raise one.
 set -e -u -o pipefail
 
-# Default language is English, but Italian it's available
+# Default language is English, but Italian is available
 _LNG="eng"
-if [[ "$LANG" =~ "it_IT" ]]; then
+if [[ "${LANG:-}" = *it_IT* ]]; then
   _LNG="ita"
 fi
 
@@ -50,7 +50,7 @@ if [[ ! $(command -v tput) ]]; then
       "libreria 'ncurses' sia installata correttamente." 1>&2
   else
     echo "ERROR: tput is not present in the system, verify that"\
-      "verify that 'ncurses' library is properly installed." 1>&2
+      "'ncurses' library is properly installed." 1>&2
   fi
   exit 1
 fi
@@ -63,10 +63,6 @@ _GREEN=$(tput setaf 2)
 _YELLOW=$(tput setaf 3)
 _AQUA=$(tput setaf 6)
 readonly _BOLD _NORMAL _RED _GREEN _YELLOW _AQUA
-
-# Define TTY, in order to tell if we are on TTY or PTS
-TTY=$(tty)
-export TTY
 
 # check if env variable is set in the right way
 # https://stackoverflow.com/questions/3601515
@@ -85,12 +81,15 @@ else
   pkttyagent -p "$_SHPID" --fallback &
   unset _SHPID
   _PKPID=$!
-  readonly _SHPID
+  readonly _PKPID
 fi
 readonly _SUDO
 
+# $USER is used to select the files owned by the user
+: "${USER:=$(id -un)}"
+
 # Check if $HOME is defined, otherwise many commands can't work
-if [[ -z $HOME ]]; then
+if [[ -z ${HOME:-} ]]; then
   if [[ $_LNG = ita ]]; then
     echo "ERRORE: la variabile d'ambiente $HOME è vuota,"\
       "è impossibile ottenere il percorso per la home dell'utente." 1>&2
@@ -106,25 +105,33 @@ fi
 #  terminates unexpectedly.
 #
 function exit_trap {
+  # errexit applies inside the trap too: none of these commands may change
+  #  the exit status of the script or hide the message.
   if [[ "$_SUDO" = pkexec ]]; then
     # Kill pkttyagent process
-    kill "$_PKPID"
+    kill "$_PKPID" 2> /dev/null || true
   fi
   echo 1>&2
   echo 1>&2
   if [[ $_LNG = ita ]]; then
     echo "Lo script è terminato in modo non previsto. È possibile"\
-      "rileggere alcuni messaggi di errore nel file '/tmp/cleanupdate.log'"\
+      "rileggere alcuni messaggi di errore nel file '$logfile'"\
       "fino al prossimo riavvio." 1>&2
     echo "Premere un tasto qualsiasi per uscire." 1>&2
   else
     echo "Script terminated unexpectedly. It is possible to read some error"\
-      "messages also in '/tmp/cleanupdate.log' until the next reboot."\
-      1>&2
+      "messages also in '$logfile' until the next reboot." 1>&2
     echo "Press any key to exit." 1>&2
   fi
-  read -rs -n1
+  read -rs -n1 2> /dev/null || true
 }
+
+# Initialise logfile with current date and time. It lives in a private
+#  directory, so no other user can read it or prepare the file in advance.
+logfile_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/cleanupdate.XXXXXXXX")
+logfile="$logfile_dir/cleanupdate.log"
+readonly logfile_dir logfile
+echo -e "\\n$(date -R) --- Cleanupdate errors log\\n" >> "$logfile"
 
 # Define trap for any type of EXIT, calls the previous defined function
 trap exit_trap EXIT
@@ -228,6 +235,9 @@ function qst_msg {
   read -r -t 0.1 -n 1000 discard
   set -e
   unset discard
+  # A failed read means that stdin is closed (end of file): it is never an
+  #  answer, and for a default-yes question it is never a consent.
+  local sure="" eof=0
   if [[ $mod = yes ]]; then
     if [[ $_LNG = ita ]]; then
       echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD}"\
@@ -236,17 +246,17 @@ function qst_msg {
       echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD}"\
         "$msg [Y/n]?${_NORMAL} "
     fi
-    read -r sure
-    if [[ $sure = n || $sure = N ]]; then
-      return 1
-    else
+    read -r sure || eof=1
+    if [[ $eof = 0 && $sure != n && $sure != N ]]; then
       return 0
+    else
+      return 1
     fi
   elif [[ $mod = no ]]; then
     if [[ $_LNG = ita ]]; then
       echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD}"\
         "$msg [s/N]?${_NORMAL} "
-      read -r sure
+      read -r sure || eof=1
       if [[ $sure = s || $sure = S ]]; then
         return 0
       else
@@ -255,7 +265,7 @@ function qst_msg {
     else
       echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD}"\
         "$msg [y/N]?${_NORMAL} "
-      read -r sure
+      read -r sure || eof=1
       if [[ $sure = y || $sure = Y ]]; then
         return 0
       else
@@ -386,8 +396,11 @@ function sys_update {
   fi
   if [[ $sure != no ]]; then
     # compute age of mirrorlist in days from last modification
-    local ml_age=$(( ($(date +%s) - \
-      $(stat --format %Y /etc/pacman.d/mirrorlist)) / 86400 ))
+    local ml_age=0
+    if [[ -e /etc/pacman.d/mirrorlist ]]; then
+      ml_age=$(( ($(date +%s) - \
+        $(stat --format %Y /etc/pacman.d/mirrorlist)) / 86400 ))
+    fi
     if [[ $(command -v pacman-mirrors) && $ml_age -gt 0 ]]; then
       if [[ $_LNG = ita ]]; then
         qst_msg "yes" "La lista dei mirror non viene aggiornata da $ml_age giorno(i), desideri aggiornarla" && sure=yes || sure=no
@@ -439,6 +452,15 @@ function sys_update {
         end_sysup "ok"
       else
         end_sysup "no"
+        # The databases were refreshed but the packages were not upgraded:
+        #  building AUR packages now would mean a partial upgrade.
+        if [[ $_LNG = ita ]]; then
+          end_msg "warn" "L'aggiornamento dei pacchetti ufficiali non è stato completato, l'aggiornamento di AUR viene saltato."
+        else
+          end_msg "warn" "The official packages upgrade was not completed, the AUR upgrade is skipped."
+        fi
+        echo
+        return
       fi
     else
       if [[ $_LNG = ita ]]; then
@@ -537,7 +559,7 @@ function clean_pkg {
       end_msg "$1" "Installed packages cache cleaning"
     fi
   }
-  if paccache -dk2 | grep -q "no candidate packages found for pruning"; then
+  if [[ $(paccache -dk2) = *"no candidate packages found for pruning"* ]]; then
     if [[ $_LNG = ita ]]; then
       echo "Pulizia cache non necessaria."
       end_pacc "skip"
@@ -574,7 +596,7 @@ function clean_pkg {
       end_msg "$1" "Uninstalled packages cache cleaning"
     fi
   }
-  if paccache -duk0 | grep -q "no candidate packages found for pruning"; then
+  if [[ $(paccache -duk0) = *"no candidate packages found for pruning"* ]]; then
     if [[ $_LNG = ita ]]; then
       echo "Pulizia cache non necessaria."
       end_pacc "skip"
@@ -614,7 +636,7 @@ function clean_pkg {
   if [[ -n ${pacnews[0]} ]]; then
     local -i j=0
     for i in "${pacnews[@]}"; do
-      local pacold=${i//\.pacnew/}
+      local pacold=${i%.pacnew}
       if [[ ! -f "$pacold" ]]; then
         orphan_pacnews[j++]="$pacold.pacnew"
       fi
@@ -626,9 +648,9 @@ function clean_pkg {
       echo "$i"
     done
     if [[ $_LNG = ita ]]; then
-      qst_msg "yes" "Sono presenti questi ${#orphan_pacnews[@]} file '.pacnew' orfani (consultare la documentazione [8] per maggiori informazioni), vuoi eliminarli" && sure=yes || sure=no
+      qst_msg "no" "Sono presenti questi ${#orphan_pacnews[@]} file '.pacnew' orfani (consultare la documentazione [8] per maggiori informazioni), vuoi eliminarli" && sure=yes || sure=no
     else
-      qst_msg "yes" "These are ${#orphan_pacnews[@]} orphan '.pacnew' files (read documentation [8] for further information), do you want to erase them" && sure=yes || sure=no
+      qst_msg "no" "These are ${#orphan_pacnews[@]} orphan '.pacnew' files (read documentation [8] for further information), do you want to erase them" && sure=yes || sure=no
     fi
     function end_pnew {
       if [[ $_LNG = ita ]]; then
@@ -638,8 +660,7 @@ function clean_pkg {
       fi
     }
     if [[ $sure != no ]]; then
-      # shellcheck disable=SC2068
-      if $_SUDO rm -f ${orphan_pacnews[@]} 2> >(print_errors); then
+      if $_SUDO rm -f -- "${orphan_pacnews[@]}" 2> >(print_errors); then
         end_pnew "ok"
       else
         end_pnew "no"
@@ -690,31 +711,37 @@ function clean_file {
         echo "Checking journal log disk usage..."
       fi
       # Check journal log files, consider realistic cases only order of MB and GB.
+      #  The size is looked up in the C locale and with a decimal point, so
+      #  that a localized output cannot break the number.
       local log_size
-      local -a size_arr
-      # Assign variable without spawning subshell using a FIFO
-      # https://stackoverflow.com/questions/21632126
-      mkfifo /tmp/cu_fifo; exec 3<> /tmp/cu_fifo; unlink /tmp/cu_fifo
-      $_SUDO journalctl --disk-usage 2>>"$logfile" | sed -e "s/[a-z]//g" | \
-        sed -e "s/\\s\\+/ /g" | cut -d" " -f 2 >&3
-      read -r -u3 size_arr
-      exec 3>&-
-      log_size=${size_arr[0]}
-      if echo "$log_size" | grep -q G ; then
-        log_size=$(echo "1000*${log_size/[A-Z]/}" | bc)
+      log_size=$(LC_ALL=C $_SUDO journalctl --disk-usage 2> >(print_errors) | \
+        tr ',' '.' | grep -oE '[0-9]+([.][0-9]+)?[KMGT]' | head -n 1) || true
+      if [[ $log_size =~ ^([0-9]+)([.][0-9]+)?([KMGT])$ ]]; then
+        local -i size_mb=${BASH_REMATCH[1]}
+        case ${BASH_REMATCH[3]} in
+          K) size_mb=$(( size_mb / 1000 )) ;;
+          G) size_mb=$(( size_mb * 1000 )) ;;
+          T) size_mb=$(( size_mb * 1000000 )) ;;
+        esac
+        log_size=$size_mb
       else
-        log_size=${log_size/[A-Z]/}
+        log_size=""
       fi
-      log_size=${log_size/\.*/}
-      if [[ $log_size -ge 200 ]]; then
+      if [[ -z $log_size ]]; then
+        if [[ $_LNG = ita ]]; then
+          end_msg "warn" "Impossibile determinare lo spazio occupato dal journal log."
+        else
+          end_msg "warn" "Unable to determine the disk usage of the journal log."
+        fi
+      elif [[ $log_size -ge 200 ]]; then
         if [[ $_LNG = ita ]]; then
           qst_msg "yes" "Potrebbe essere utile restringere il journal log, vuoi procedere" && sure=yes || sure=no
         else
           qst_msg "yes" "It may be useful to trim journal log, do you want to continue" && sure=yes || sure=no
         fi
         if [[ $sure != no ]]; then
-          if $_SUDO journalctl --vacuum-size=200M \
-            --vacuum-time=2weeks | tail -n 1 2> >(print_errors); then
+          if { $_SUDO journalctl --vacuum-size=200M \
+            --vacuum-time=2weeks 2> >(print_errors); } | tail -n 1; then
             end_journal "ok"
           else
             end_journal "no"
@@ -761,18 +788,15 @@ function clean_file {
   set -o pipefail
   if [[ -n ${obsoletelogs[0]} ]]; then
     # Print every obsolete log file
-    for i in "${obsoletelogs[@]}"; do
-      echo "$i"
-    done | column -x
+    printf '%s\n' "${obsoletelogs[@]}"
     if [[ $_LNG = ita ]]; then
       qst_msg "no" "Ci sono ${#obsoletelogs[@]} file di log obsoleti, desideri rimuoverli" && sure=yes || sure=no
     else
       qst_msg "no" "There are ${#obsoletelogs[@]} obsolete log files, do you want to remove them" && sure=yes || sure=no
     fi
     if [[ $sure != no ]]; then
-      # Remove every residual file
-      # shellcheck disable=SC2068
-      if $_SUDO rm -f ${obsoletelogs[@]} 2> >(print_errors); then
+      # Remove every obsolete log file
+      if $_SUDO rm -f -- "${obsoletelogs[@]}" 2> >(print_errors); then
         end_log "ok"
       else
         end_log "no"
@@ -835,14 +859,14 @@ function clean_file {
       if [[ -d "$HOME/.thumbnails" ]]; then
         find "$HOME/.thumbnails" -type f -atime +30 -print0 2>/dev/null |\
           xargs -0 rm -f 2> >(print_errors)
-        find "$HOME/.thumbnails" -empty -type d -atime +30\
-          -print0 2>/dev/null | xargs -0 rm -rf 2> >(print_errors)
+        find "$HOME/.thumbnails" -empty -type d -atime +30 \
+          -exec rmdir -- {} + 2> >(print_errors) || true
       fi
       if [[ -d "$HOME/.cache" ]]; then
         find "$HOME/.cache" -type f -atime +30 -print0 2>/dev/null | \
           xargs -0 rm -f 2> >(print_errors)
-        find "$HOME/.cache" -empty -type d -atime +30 -print0 2>/dev/null | \
-          xargs -0 rm -rf 2> >(print_errors)
+        find "$HOME/.cache" -empty -type d -atime +30 \
+          -exec rmdir -- {} + 2> >(print_errors) || true
       fi
       set -o pipefail
       if [[ $_LNG = ita ]]; then
@@ -899,15 +923,15 @@ function clean_file {
   done < <(find "$HOME" -name "*Steam*" -prune -o -path\
     "$HOME/.cache" -prune -o -path "$HOME/.thumbnails" -prune -o\
     -path "$HOME/.mozilla" -prune -o -path "$HOME/.thunderbird" -prune\
-    -o -path "*/.git" -prune -o -name "Desktop.ini" -user "$USER"\
-    -print0 2>>"$logfile")
+    -o -path "*/.git" -prune -o -type f -name "Desktop.ini"\
+    -user "$USER" -print0 2>>"$logfile")
   while IFS= read -r -d '' file; do
     residfiles[i++]="$file"
   done < <(find "$HOME" -name "*Steam*" -prune -o -path\
     "$HOME/.cache" -prune -o -path "$HOME/.thumbnails" -prune -o\
     -path "$HOME/.mozilla" -prune -o -path "$HOME/.thunderbird" -prune\
-    -o -path "*/.git" -prune -o -name "Thumbs.db" -user "$USER" -print0\
-    2>>"$logfile")
+    -o -path "*/.git" -prune -o -type f -name "Thumbs.db" -user "$USER"\
+    -print0 2>>"$logfile")
   set -o pipefail
   if [[ -n ${residfiles[0]} ]]; then
     # Print every residual file
@@ -928,10 +952,18 @@ function clean_file {
       qst_msg "no" "There are ${#residfiles[@]} residual files that take $residsize of disk space, do you want to remove them" && sure=yes || sure=no
     fi
     if [[ $sure != no ]]; then
-      # Remove every residual file
+      # Remove every residual file, a failure on one file is not fatal
+      local notremoved=0
       for i in "${residfiles[@]}"; do
-        rm -f "$i" 2> >(print_errors)
+        rm -f -- "$i" 2> >(print_errors) || notremoved=1
       done
+      if [[ $notremoved = 1 ]]; then
+        if [[ $_LNG = ita ]]; then
+          end_msg "warn" "Alcuni file residui non sono stati rimossi."
+        else
+          end_msg "warn" "Some residual files could not be removed."
+        fi
+      fi
       if [[ $_LNG = ita ]]; then
         end_msg "ok" "Pulizia file residui"
       else
@@ -959,14 +991,15 @@ function clean_file {
   else
     echo "Checking trash files size..."
   fi
-  if [[ -d "$HOME/.local/share/Trash/files" ]]; then
+  local trash_dir="${XDG_DATA_HOME:-$HOME/.local/share}/Trash"
+  if [[ -d "$trash_dir/files" ]]; then
     # Bash pipefail option is disabled temporarly, see previous comments.
     set +o pipefail
     local i=0
     local -a trashfiles=""
     while IFS= read -r -d '' file; do
       trashfiles[i++]="$file"
-    done < <(find "$HOME/.local/share/Trash/files" -mindepth 1\
+    done < <(find "$trash_dir/files" -mindepth 1 \
       -maxdepth 1 -print0 2>>"$logfile")
     set -o pipefail
     local trashsize=0
@@ -995,8 +1028,8 @@ function clean_file {
         qst_msg "no" "There are ${#trashfiles[@]} items that take $trashsize of disk space, do you want do definetely delete them" && sure=yes || sure=no
       fi
       if [[ $sure != no ]]; then
-        rm -rf "$HOME/.local/share/Trash/files" 2> >(print_errors)
-        rm -rf "$HOME/.local/share/Trash/info" 2> >(print_errors)
+        find "$trash_dir/files" "$trash_dir/info" -mindepth 1 -delete \
+          2> >(print_errors) || true
         if [[ $_LNG = ita ]]; then
           end_msg "ok" "Pulizia cestino"
         else
@@ -1059,7 +1092,7 @@ while [[ $again = true ]]; do
       | fmt -w "$twidth"
     echo "${_BOLD}[q|0] ->${_NORMAL} Torna al menù principale"
     echo -en "\\n${_BOLD}Opzione: ${_NORMAL}"
-    read -r -n1 sure
+    read -r -n1 sure || sure=q
     case $sure in
       q|0)   again=false
         ;;
@@ -1085,7 +1118,7 @@ while [[ $again = true ]]; do
           "consultare il manuale di 'pacman'." | fmt -w "$twidth"
         echo
         echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       2)  echo ; echo
         echo "Questo messaggio di errore segnala l'impossibilità di"\
@@ -1093,14 +1126,14 @@ while [[ $again = true ]]; do
           | fmt -w "$twidth"
         echo "Generalmente può essere risolto lanciando il seguenti"\
           "comandi:" | fmt -w "$twidth"
+        echo "  sudo pacman -Sy archlinux-keyring"
         echo "  sudo rm -r /etc/pacman.d/gnupg"
-        echo "  sudo pacman -Sy gnupg archlinux-keyring manjaro-keyring"
         echo "  sudo pacman-key --init"
-        echo "  sudo pacman-key --populate arch manjaro"
+        echo "  sudo pacman-key --populate arch"
         echo "  sudo pacman-key --refresh-keys"
         echo
         echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       3)  echo ; echo
         echo "Questo messaggio di errore compare quando il gestore"\
@@ -1119,7 +1152,7 @@ while [[ $again = true ]]; do
           | fmt -w "$twidth"
         echo
         echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       4)  echo ; echo
         echo "Questo messaggio di errore segnala la presenza di un"\
@@ -1135,7 +1168,7 @@ while [[ $again = true ]]; do
           | fmt -w "$twidth"
         echo
         echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       5)  echo ; echo
         echo "Questo messaggio avverte l'utente che un pacchetto tra"\
@@ -1149,12 +1182,12 @@ while [[ $again = true ]]; do
           | fmt -w "$twidth"
         echo
         echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       *)  echo ; echo
         echo -n "Non esiste l'opzione '$sure'. Premi un tasto"\
           "qualsiasi per continuare. " | fmt -w "$twidth"
-        read -rs -n1
+        read -rs -n1 || true
     esac
   else
     echo -e "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD} Select the error"\
@@ -1174,7 +1207,7 @@ while [[ $again = true ]]; do
       "distribution's online forum for help." | fmt -w "$twidth"
     echo "${_BOLD}[q|0] ->${_NORMAL} Return to main menu"
     echo -en "\\n${_BOLD}Option: ${_NORMAL}"
-    read -r -n1 sure
+    read -r -n1 sure || sure=q
     case $sure in
       q|0)   again=false
         ;;
@@ -1196,20 +1229,20 @@ while [[ $again = true ]]; do
           "More information in 'pacman' manual." | fmt -w "$twidth"
         echo
         echo -n "Press any key to continue. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       2)  echo ; echo
         echo "This error message appears if pacman fails to verify the"\
           "source of a package." | fmt -w "$twidth"
         echo "These commands should solve the problem:"
+        echo "  sudo pacman -Sy archlinux-keyring"
         echo "  sudo rm -r /etc/pacman.d/gnupg"
-        echo "  sudo pacman -Sy gnupg archlinux-keyring manjaro-keyring"
         echo "  sudo pacman-key --init"
-        echo "  sudo pacman-key --populate arch manjaro"
+        echo "  sudo pacman-key --populate arch"
         echo "  sudo pacman-key --refresh-keys"
         echo
         echo -n "Press any key to continue. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       3)  echo ; echo
         echo "This error message appears if pacman fails to download"\
@@ -1227,7 +1260,7 @@ while [[ $again = true ]]; do
           | fmt -w "$twidth"
         echo
         echo -n "Press any key to continue. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       4)  echo ; echo
         echo "This error message appears when pacman finds a lock"\
@@ -1242,7 +1275,7 @@ while [[ $again = true ]]; do
           | fmt -w "$twidth"
         echo
         echo -n "Press any key to continue. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       5)  echo ; echo
         echo "This warning message appears when an installed package"\
@@ -1255,12 +1288,12 @@ while [[ $again = true ]]; do
           | fmt -w "$twidth"
         echo
         echo -n "Press any key to continue. "
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       *)  echo ; echo
         echo -n "There is no '$sure' option. Press any key to"\
           "continue. " | fmt -w "$twidth"
-        read -rs -n1
+        read -rs -n1 || true
     esac
   fi
 done
@@ -1309,7 +1342,8 @@ function main {
       echo
       echo -n " Select an option : "
     fi
-    read -rs -n1 sure
+    # A closed stdin is like choosing to quit
+    read -rs -n1 sure || sure=q
     case $sure in
       1)
         clear
@@ -1324,7 +1358,7 @@ function main {
         else
           echo -n "Finished! Press any key to continue. "
         fi
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       2)
         clear
@@ -1335,7 +1369,7 @@ function main {
         else
           echo -n "Finished! Press any key to continue. "
         fi
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       3)
         clear
@@ -1346,7 +1380,7 @@ function main {
         else
           echo -n "Finished! Press any key to continue. "
         fi
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       4)
         clear
@@ -1357,7 +1391,7 @@ function main {
         else
           echo -n "Finished! Press any key to continue. "
         fi
-        read -rs -n1
+        read -rs -n1 || true
         ;;
       7)
         clear
@@ -1370,13 +1404,13 @@ function main {
             echo "Controllare le impostazioni di lingua del"\
               "sistema." | print_errors
             echo -n "Premi un tasto qualsiasi per continuare."
-            read -rs -n1
+            read -rs -n1 || true
           fi
         else
           if ! man -L en -E UTF-8 cleanupdate 2> >(print_errors); then
             echo "Check the system's locale setting." | print_errors
             echo -n "Press any key to continue. "
-            read -rs -n1
+            read -rs -n1 || true
           fi
         fi
         ;;
@@ -1408,7 +1442,7 @@ function main {
           echo -n " There is no '$sure' option. Press any key to"\
             "continue. "
         fi
-        read -rs -n1
+        read -rs -n1 || true
     esac
   done
 }
@@ -1418,25 +1452,17 @@ function main {
 # Enable debug
 # set -x
 
-# Initialise logfile with current date and time.
-logfile="/tmp/cleanupdate.log"
-echo -e "\\n$(date -R) --- Cleanupdate errors log\\n" >> "$logfile"
-
 check_args "$@"
 
 # Launch the long search for residual file and put everything in background,
 #  this way the second execution will be faster on hard disk, because everything
 #  is already in cache.
-if ! (find "$HOME" -name "*Steam*" -prune -o -path "$HOME/.cache" -prune -o\
+(find "$HOME" -name "*Steam*" -prune -o -path "$HOME/.cache" -prune -o\
   -path "$HOME/.thumbnails" -prune -o -path "$HOME/.mozilla" -prune -o\
   -path "$HOME/.thunderbird" -prune -o -path "*/.git" -prune -o\
-  -print >/dev/null 2>>"$logfile" &) ; then
-  echo "Errors running initial background 'find' job." >> "$logfile"
-fi
+  -print >/dev/null 2>>"$logfile" &)
 
 main
 
 # Disable debug
 # set +x
-
-exit 1
