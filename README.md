@@ -17,7 +17,7 @@ The script can switch between English, Italian and Russian languages (option 9 o
  - clean old journald logs;
  - suggest solutions to the most common pacman errors;
 
-If the [environment variable](https://wiki.archlinux.org/index.php/Environment_variables) `CU_PKEXEC` is set to `true` the authentication is done with `pkexec` instead of `sudo`.
+If the [environment variable](https://wiki.archlinux.org/index.php/Environment_variables) `CU_PKEXEC` is set to `true` the authentication is done with `pkexec` instead of `sudo`. Run `cleanupdate --help` for a short summary and `cleanupdate --version` for the version.
 
 Errors are collected in a log file inside a private directory created by `mktemp` under `$XDG_RUNTIME_DIR` (or `/tmp`); its path is shown if the script terminates unexpectedly.
 

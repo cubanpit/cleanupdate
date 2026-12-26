@@ -68,6 +68,8 @@ function load_messages {
         [err_default]="ERROR: unknown default answer '%s', see qst_msg() function."
         [err_args1]="Error! Some arguments have been provided:"
         [err_args2]="Cleanupdate doesn't need any argument. For further information read the manual page cleanupdate(7)."
+        [version]="cleanupdate v0.8.2"
+        [help]="cleanupdate - update and clean an Arch-based system\n\nUsage: cleanupdate [--help|-h] [--version]\n\nWithout arguments the interactive menu is shown; no other argument is accepted.\nThe interface language is chosen from LANG (it_IT, ru_RU) and can be changed\nfrom the menu (option 9); the manual page is available in English, Italian\nand Russian.\nIf the environment variable CU_PKEXEC is set to true, the authentication is\ndone with pkexec instead of sudo.\n\nManual page: man cleanupdate (cleanupdate(7))."
         [st_ok]="DONE"
         [st_no]="CANCELED"
         [st_skip]="SKIPPED"
@@ -198,6 +200,8 @@ EOF
         [err_default]="ERRORE: risposta predefinita sconosciuta '%s', vedere funzione qst_msg()."
         [err_args1]="Errore! Sono stati forniti i seguenti argomenti:"
         [err_args2]="Cleanupdate non ha bisogno di alcun argomento. Per maggiori informazioni leggere il manuale cleanupdate(7)."
+        [version]="cleanupdate v0.8.2"
+        [help]="cleanupdate - aggiorna e pulisce un sistema basato su Arch\n\nUso: cleanupdate [--help|-h] [--version]\n\nSenza argomenti viene mostrato il menu interattivo; non sono accettati altri argomenti.\nLa lingua dell'interfaccia viene scelta da LANG (it_IT, ru_RU) e può essere\ncambiata dal menu (opzione 9); la pagina di manuale è disponibile in inglese,\nitaliano e russo.\nSe la variabile d'ambiente CU_PKEXEC vale true, l'autenticazione viene fatta con\npkexec invece che con sudo.\n\nPagina di manuale: man cleanupdate (cleanupdate(7))."
         [st_ok]="ESEGUITO"
         [st_no]="ANNULLATO"
         [st_skip]="SALTATO"
@@ -328,6 +332,8 @@ EOF
         [err_default]="ОШИБКА: неизвестный ответ по умолчанию '%s', см. функцию qst_msg()."
         [err_args1]="Ошибка! Переданы следующие аргументы:"
         [err_args2]="Cleanupdate не нуждается в аргументах. Подробности — в справочной странице cleanupdate(7)."
+        [version]="cleanupdate v0.8.2"
+        [help]="cleanupdate — обновление и очистка системы на базе Arch\n\nИспользование: cleanupdate [--help|-h] [--version]\n\nБез аргументов открывается интерактивное меню; другие аргументы не принимаются.\nЯзык интерфейса выбирается по LANG (it_IT, ru_RU) и меняется в меню\n(пункт 9); справочная страница есть на английском, итальянском и русском.\nЕсли переменная окружения CU_PKEXEC равна true, аутентификация выполняется\nчерез pkexec, а не через sudo.\n\nСправка: man cleanupdate (cleanupdate(7))."
         [st_ok]="ВЫПОЛНЕНО"
         [st_no]="ОТМЕНЕНО"
         [st_skip]="ПРОПУЩЕНО"
@@ -469,6 +475,20 @@ function say {
   printf -- "${MSG[$1]}\n" "${args[@]}"
 }
 
+# -h/--help and --version need no terminal, no colours and no log file
+for arg in "$@"; do
+  case $arg in
+    -h|--help)
+      say "help"
+      exit 0
+      ;;
+    --version)
+      say "version"
+      exit 0
+      ;;
+  esac
+done
+
 # This script should not be executed as root.
 if [[ "$(id -u)" = "0" ]]; then
   say "err_root" 1>&2
@@ -539,6 +559,9 @@ function exit_trap {
   echo 1>&2
   echo 1>&2
   say "exit_unexpected" "$logfile" 1>&2
+  # The stderr of the commands is logged by process substitutions (tee) that
+  #  are not waited for; a short pause lets their last lines reach the log.
+  sleep 0.3 2> /dev/null || true
   read -rs -n1 2> /dev/null || true
 }
 
@@ -916,16 +939,19 @@ function clean_file {
   fi
   echo
   say "log_check"
-  # Check classic log files, they are considered a thousand time heavier
-  # because they are also obsolete if older than 90 days.
+  # Check classic log files: only regular files with a log-like name
+  #  (*.log, *.log.*, *.old, *.1, *.1.gz, ...) whose content was last
+  #  modified more than 90 days ago. State files such as wtmp, btmp and
+  #  lastlog are left alone.
   # Temporarily disable pipefail option, find often reports non critical errors.
   set +o pipefail
   local i=0
   local -a obsoletelogs=()
   while IFS= read -r -d '' file; do
     obsoletelogs[i++]="$file"
-  done < <(find /var/log -name journal -prune -o \( -type f -ctime +90 \
-    -print0 \) 2>>"$logfile")
+  done < <(find /var/log -name journal -prune -o -type f \( -name "*.log" \
+    -o -name "*.log.*" -o -name "*.old" -o -name "*.[0-9]" \
+    -o -name "*.[0-9].gz" \) -mtime +90 -print0 2>>"$logfile")
   set -o pipefail
   if [[ -n "${obsoletelogs[*]}" ]]; then
     # Print every obsolete log file
@@ -1168,7 +1194,7 @@ function main {
     echo "                ┌─── ┐   ┐"
     echo "                │    │   │"
     echo "                └────└───┘"
-    echo "            cleanupdate v0.8.2"
+    echo "            $(say "version")"
     echo " ┌────────────────────────────────────────┐"
     for entry in 1 2 3 4 "" 7 8 9 q; do
       if [[ -z $entry ]]; then
