@@ -4,7 +4,7 @@
 
 Simple script to update and clean an Arch-based system.
 
-The script can switch between Italian and English languages (option 9 of the menu, or automatically from `LANG`).
+The script can switch between English, Italian and Russian languages (option 9 of the menu, or automatically from `LANG`: `it_IT` and `ru_RU` are recognised).
 
 
 ### Features
@@ -21,7 +21,7 @@ If the [environment variable](https://wiki.archlinux.org/index.php/Environment_v
 
 Errors are collected in a log file inside a private directory created by `mktemp` under `$XDG_RUNTIME_DIR` (or `/tmp`); its path is shown if the script terminates unexpectedly.
 
-Further details are available within the manual page, in Italian or English.
+Further details are available within the manual page (`cleanupdate.7.gz`, `cleanupdate-it.7.gz` and `cleanupdate-ru.7.gz`; when packaging, install them as `man/<language>/man7/cleanupdate.7.gz`).
 
 
 ### Installation
