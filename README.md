@@ -4,7 +4,7 @@
 
 Simple script to update and clean an Arch-based system.
 
-The script can switch between Italian and English languages.
+The script can switch between Italian and English languages (option 9 of the menu, or automatically from `LANG`).
 
 
 ### Features
