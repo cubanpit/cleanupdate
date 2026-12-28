@@ -1,10 +1,10 @@
 # cleanupdate
 
-**WARNING:** I do not actively use this script anymore (because I moved to NixOS), so it can be considered unmantained. Feel free to open issues or pull requests though, I am happy if it can still be useful to anyone.
+**WARNING:** I do not actively use this script anymore (because I moved to NixOS), so it can be considered unmaintained. Feel free to open issues or pull requests though, I am happy if it can still be useful to anyone.
 
 Simple script to update and clean an Arch-based system.
 
-The script can switch between Italian and English languages.
+The script can switch between Italian and English languages (option 9 of the menu, or automatically from `LANG`).
 
 
 ### Features
@@ -13,11 +13,13 @@ The script can switch between Italian and English languages.
  - update packages from AUR (with `yay`, `trizen` or `pamac`);
  - search and uninstall orphaned packages;
  - clean pacman cache;
- - clean temporary or unuseful files;
+ - clean temporary or useless files;
  - clean old journald logs;
- - suggest solution to most common pacman errors;
+ - suggest solutions to the most common pacman errors;
 
 If the [environment variable](https://wiki.archlinux.org/index.php/Environment_variables) `CU_PKEXEC` is set to `true` the authentication is done with `pkexec` instead of `sudo`.
+
+Errors are collected in a log file inside a private directory created by `mktemp` under `$XDG_RUNTIME_DIR` (or `/tmp`); its path is shown if the script terminates unexpectedly.
 
 Further details are available within the manual page, in Italian or English.
 
@@ -30,7 +32,8 @@ Other needed dependencies are:
  - `bash`: obviously;
  - `polkit` or `sudo`: in order to obtain administrative privileges;
  - `pacman-contrib`: provides `paccache`, for cleaning package manager cache;
- - `ncurses`: used to obtain terminal size or color codes (`/bin/tput`);
+  - `bc`: used for size calculations;
+ - `ncurses`: used to obtain terminal size or color codes (`/usr/bin/tput`);
  - `yay`: optional, to enable AUR update feature, first in priority;
  - `trizen`: optional, to enable AUR update feature, second in priority;
  - `pamac`: optional, to enable AUR update feature, third in priority;
