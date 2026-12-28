@@ -30,28 +30,454 @@
 # -o pipefail: Pipe redirection raise an error if any command raise one.
 set -e -u -o pipefail
 
-# Default language is English, but Italian it's available
+################################################################################
+# Translations
+#
+# Every text shown to the user is kept in the message table MSG, keyed by a
+# stable identifier, and loaded by load_messages() for the current language.
+# A "%s" inside a text is replaced by the extra arguments of say(), end_msg()
+# and qst_msg(). To add a language copy one of the blocks of load_messages().
+#
+# Languages available in the menu, in menu order.
+readonly -a LNG_LIST=(eng ita rus)
 _LNG="eng"
-if [[ "$LANG" =~ "it_IT" ]]; then
-  _LNG="ita"
-fi
+case "${LANG:-}" in
+  *it_IT*) _LNG="ita" ;;
+  *ru_*)   _LNG="rus" ;;
+esac
+
+declare -A MSG
+# Letters accepted as "yes" and as "no" answers, surrounded by spaces.
+declare _ANSWER_yes _ANSWER_no
+# Letter of the manual page language, as understood by `man -L`.
+declare _MAN_LNG
+
+function load_messages {
+  case $1 in
+    eng)
+      _ANSWER_yes=" y Y "
+      _ANSWER_no=" n N "
+      _MAN_LNG="en"
+      MSG=(
+        [err_root]="This script should not be executed as root.\nPlease retry running it as user."
+        [err_tput]="ERROR: tput is not present in the system, verify that 'ncurses' library is properly installed."
+        [err_home]="ERROR: \$HOME variable not set properly,\nit is impossible to get the path of user's home."
+        [exit_unexpected]="Script terminated unexpectedly. It is possible to read some error messages also in '%s' until the next reboot.\nPress any key to exit."
+        [err_negative]="ERROR: it is not possible to convert negative numbers."
+        [err_status]="ERROR: unknown status '%s', see end_msg() function."
+        [err_default]="ERROR: unknown default answer '%s', see qst_msg() function."
+        [err_args1]="Error! Some arguments have been provided:"
+        [err_args2]="Cleanupdate doesn't need any argument. For further information read the manual page cleanupdate(7)."
+        [st_ok]="DONE"
+        [st_no]="CANCELED"
+        [st_skip]="SKIPPED"
+        [st_warn]="WARNING"
+        [q_yes]="[Y/n]?"
+        [q_no]="[y/N]?"
+        [orphan_search]="Looking for orphan packages..."
+        [orphan_none]="There are no orphan packages."
+        [orphan_present]="There are orphan packages, if you haven't installed them explicitly it's a good choice to remove them."
+        [orphan_q]="There are %s orphaned packages, do you want to remove them"
+        [orphan_label]="Orphan packages"
+        [hdr_update]="System update"
+        [up_official_q]="Do you want to upgrade official packages"
+        [up_mirror_q]="The mirror list is %s day(s) old, do you want to refresh it"
+        [up_mirror_fail]="Mirrorlist refresh"
+        [up_db_fail]="Local database refresh"
+        [up_mirror_warn]="Mirrorlist refreshed, it is recommended to refresh the pacman local databases manually."
+        [up_search]="Looking for updates..."
+        [up_none]="There are no updates available."
+        [up_official_label]="Official packages upgrade"
+        [up_official_incomplete]="The official packages upgrade was not completed, the AUR upgrade is skipped."
+        [aur_q]="Do you want to upgrade AUR packages"
+        [aur_label]="AUR upgrade"
+        [aur_pamac_note]="Pamac is used to upgrade AUR packages, because of the tool's characteristics an upgrade of official packages will also be triggered."
+        [aur_no_helper]="You don't have 'yay', 'trizen' or 'pamac' installed, you can't access AUR updates through this script."
+        [hdr_pkg]="Packages cleaning"
+        [pacc_check1]="Checking installed package cache..."
+        [pacc_label1]="Installed packages cache cleaning"
+        [pacc_none]="Cache cleaning not required."
+        [pacc_q1]="Do you want to clean the cache of installed packages (keeping 2 versions)"
+        [pacc_check2]="Checking uninstalled package cache..."
+        [pacc_label2]="Uninstalled packages cache cleaning"
+        [pacc_q2]="Do you want to completely clean the cache of uninstalled packages"
+        [pacnew_orphan_q]="These are %s orphan '.pacnew' files (read documentation [8] for further information), do you want to erase them"
+        [pacnew_label]="Orphan configuration files"
+        [pacnew_warn]="There are new versions of some configuration files. Review the changes with the command 'pacdiff'. Read documentation [8] for further information."
+        [hdr_file]="Files cleaning"
+        [journal_q]="Do you want to check journal log disk usage"
+        [journal_check]="Checking journal log disk usage..."
+        [journal_unknown]="Unable to determine the disk usage of the journal log."
+        [journal_q2]="It may be useful to trim journal log, do you want to continue"
+        [journal_label]="Log files cleaning"
+        [journal_small]="Log files do not use significant disk space."
+        [log_check]="Checking obsolete log files..."
+        [log_label]="Obsolete log files cleaning"
+        [log_q]="There are %s obsolete log files, do you want to remove them"
+        [log_none]="There are no obsolete log files."
+        [cache_calc]="Calculating disk space taken by old cache and thumbnails..."
+        [cache_q]="The deletion of these files will free %s of disk space, do you want to continue"
+        [cache_label]="Thumbs and cache cleaning"
+        [cache_none]="There is no need to delete any file, these folders are pretty clean."
+        [resid_search]="Searching residual files..."
+        [resid_q]="There are %s residual files that take %s of disk space, do you want to remove them"
+        [resid_label]="Residual files cleaning"
+        [resid_none]="There are no residual files."
+        [resid_partial]="Some residual files could not be removed."
+        [trash_calc]="Checking trash files size..."
+        [trash_q]="There are %s items that take %s of disk space, do you want to delete them permanently"
+        [trash_label]="Trash cleaning"
+        [trash_none]="Trash is completely empty, there is no need to clean it."
+        [finished]="Finished! Press any key to continue. "
+        [menu_1]="Update and clean everything"
+        [menu_2]="Update system"
+        [menu_3]="Clean packages"
+        [menu_4]="Clean files"
+        [menu_7]="Solve common errors"
+        [menu_8]="Documentation"
+        [menu_9]="Change language (%s)"
+        [menu_quit]="QUIT"
+        [menu_select]=" Select an option : "
+        [menu_bad]=" There is no '%s' option. Press any key to continue. "
+        [ts_intro]="Select the error message printed by the package manager:"
+        [ts_opt_1]="error: failed to commit transaction (conflicting files)"
+        [ts_opt_2]="error: failed to commit transaction (invalid or corrupted package (PGP signature))"
+        [ts_opt_3]="error: failed retrieving file '...' from ..."
+        [ts_opt_4]="error: failed to init transaction (unable to lock database)"
+        [ts_opt_5]="warning: pkgname: local (1.15.3-2) is newer than reponame (1.15.3-1)"
+        [ts_footer]="If the problem is not listed here, ask for help in the online forum of your distribution."
+        [ts_quit]="Return to main menu"
+        [ts_option]="\nOption: "
+        [ts_press]="Press any key to continue. "
+        [err_man]="Check the locale settings of the system: the manual page is not available in this language."
+        [ts_bad]=" There is no '%s' option. Press any key to continue. "
+      )
+      read -r -d '' MSG['ts_help_1'] <<'EOF' || true
+This error message appears when the package manager needs to overwrite an existing file in order to install a certain package. The file name is printed in the error message.
+
+There are two possible solutions:
+
+-> if there are only a few conflicting files, they can be removed manually with 'sudo rm /path/to/file';
+
+-> if there are many conflicting files it is possible to give pacman permission to overwrite them; however this option can be dangerous and should be used only when necessary; to use it read from the error message the name of the package and the path to conflicting files, then execute 'sudo pacman -S --overwrite pathtofile packagename'. More information in the 'pacman' manual.
+EOF
+      read -r -d '' MSG['ts_help_2'] <<'EOF' || true
+This error message appears if pacman fails to verify the source of a package.
+
+These commands should solve the problem:
+EOF
+      read -r -d '' MSG['ts_help_3'] <<'EOF' || true
+This error message appears if pacman fails to download needed packages or databases from the online repositories.
+
+Verify first that your system is properly connected to a network.
+
+If the problem persists, it is possible that pacman is trying to download files from a non-working or obsolete server; in this case the mirror list should be updated; in a Manjaro Linux system you can use 'pacman-mirrors' to accomplish that.
+
+To generate a new mirror list in a few seconds the suggested command is 'sudo pacman-mirrors -f10'.
+EOF
+      read -r -d '' MSG['ts_help_4'] <<'EOF' || true
+This error message appears when pacman finds a lock file, which indicates that a package management transaction is in progress; however sometimes such files also remain after the transaction is finished.
+
+After making sure that no package management process (from pacman or from any graphical package management software) is in progress, the lock file can be removed by running 'sudo rm /var/lib/pacman/db.lck'.
+EOF
+      read -r -d '' MSG['ts_help_5'] <<'EOF' || true
+This warning message appears when an installed package has a version newer than the one in your distribution's repository. The simplest solution is to reinstall the package mentioned in the warning message; if there are multiple packages in this situation you can reinstall them one by one manually, or launch an automatic synchronization with the repository with the command 'sudo pacman -Syuu'.
+EOF
+      ;;
+    ita)
+      _ANSWER_yes=" s S "
+      _ANSWER_no=" n N "
+      _MAN_LNG="it"
+      MSG=(
+        [err_root]="Questo script non deve essere eseguito come root.\nRiprovare ad eseguirlo come utente."
+        [err_tput]="ERRORE: tput non è presente sul sistema, verificare che la libreria 'ncurses' sia installata correttamente."
+        [err_home]="ERRORE: la variabile d'ambiente \$HOME è vuota, è impossibile ottenere il percorso per la home dell'utente."
+        [exit_unexpected]="Lo script è terminato in modo non previsto. È possibile rileggere alcuni messaggi di errore nel file '%s' fino al prossimo riavvio.\nPremere un tasto qualsiasi per uscire."
+        [err_negative]="ERRORE: impossibile convertire numeri negativi."
+        [err_status]="ERRORE: modalità sconosciuta '%s', vedere funzione end_msg()."
+        [err_default]="ERRORE: risposta predefinita sconosciuta '%s', vedere funzione qst_msg()."
+        [err_args1]="Errore! Sono stati forniti i seguenti argomenti:"
+        [err_args2]="Cleanupdate non ha bisogno di alcun argomento. Per maggiori informazioni leggere il manuale cleanupdate(7)."
+        [st_ok]="ESEGUITO"
+        [st_no]="ANNULLATO"
+        [st_skip]="SALTATO"
+        [st_warn]="ATTENZIONE"
+        [q_yes]="[S/n]?"
+        [q_no]="[s/N]?"
+        [orphan_search]="Ricerca dei pacchetti orfani in corso..."
+        [orphan_none]="Non sono presenti pacchetti orfani."
+        [orphan_present]="Sono presenti pacchetti orfani, se non sono stati installati volontariamente ne è consigliata la rimozione."
+        [orphan_q]="Sono presenti %s pacchetti orfani, desideri rimuoverli"
+        [orphan_label]="Pacchetti orfani"
+        [hdr_update]="Aggiornamento del sistema"
+        [up_official_q]="Desideri aggiornare i pacchetti ufficiali"
+        [up_mirror_q]="La lista dei mirror non viene aggiornata da %s giorni, desideri aggiornarla"
+        [up_mirror_fail]="Aggiornamento mirrorlist"
+        [up_db_fail]="Aggiornamento database locali"
+        [up_mirror_warn]="La lista dei mirror è stata aggiornata, si raccomanda di aggiornare manualmente i database locali di pacman."
+        [up_search]="Ricerca aggiornamenti in corso..."
+        [up_none]="Non sono disponibili nuovi aggiornamenti."
+        [up_official_label]="Aggiornamento pacchetti ufficiali"
+        [up_official_incomplete]="L'aggiornamento dei pacchetti ufficiali non è stato completato, l'aggiornamento di AUR viene saltato."
+        [aur_q]="Desideri aggiornare i pacchetti di AUR"
+        [aur_label]="Aggiornamento AUR"
+        [aur_pamac_note]="Pamac verrà utilizzato per eseguire l'aggiornamento dei pacchetti di AUR; date le caratteristiche di questo strumento verrà avviato anche l'aggiornamento dei pacchetti ufficiali."
+        [aur_no_helper]="Non risulta installato 'yay', 'trizen' né 'pamac', non è possibile accedere agli aggiornamenti AUR tramite questo script."
+        [hdr_pkg]="Pulizia pacchetti"
+        [pacc_check1]="Controllo della cache dei pacchetti installati in corso..."
+        [pacc_label1]="Pulizia cache pacchetti installati"
+        [pacc_none]="Pulizia della cache non necessaria."
+        [pacc_q1]="Desideri pulire la cache dei pacchetti installati (conservando le ultime 2 versioni)"
+        [pacc_check2]="Controllo della cache dei pacchetti disinstallati in corso..."
+        [pacc_label2]="Pulizia cache pacchetti disinstallati"
+        [pacc_q2]="Desideri pulire completamente la cache dei pacchetti disinstallati"
+        [pacnew_orphan_q]="Sono presenti questi %s file '.pacnew' orfani (consultare la documentazione [8] per maggiori informazioni), vuoi eliminarli"
+        [pacnew_label]="File di configurazione orfani"
+        [pacnew_warn]="Sono presenti nuove versioni di alcuni file di configurazione. Valutare le modifiche tramite il comando 'pacdiff'. Consultare la documentazione [8] per maggiori informazioni."
+        [hdr_file]="Pulizia file"
+        [journal_q]="Desideri controllare la dimensione del journal log"
+        [journal_check]="Controllo della dimensione del journal log in corso..."
+        [journal_unknown]="Impossibile determinare lo spazio occupato dal journal log."
+        [journal_q2]="Potrebbe essere utile ridurre le dimensioni del journal log, vuoi procedere"
+        [journal_label]="Pulizia file di log"
+        [journal_small]="I file di log non occupano eccessivo spazio su disco."
+        [log_check]="Controllo dei log obsoleti in corso..."
+        [log_label]="Pulizia file di log obsoleti"
+        [log_q]="Ci sono %s file di log obsoleti, desideri rimuoverli"
+        [log_none]="Non sono presenti file di log obsoleti."
+        [cache_calc]="Stima dello spazio occupato da cache e miniature poco recenti in corso..."
+        [cache_q]="L'eliminazione di questi file libererà %s di spazio su disco, vuoi procedere"
+        [cache_label]="Pulizia cache e miniature"
+        [cache_none]="Non c'è necessità di eliminare alcun file, le cartelle sono sufficientemente pulite."
+        [resid_search]="Ricerca dei file residui in corso..."
+        [resid_q]="Ci sono %s file residui che occupano %s di spazio su disco, desideri rimuoverli"
+        [resid_label]="Pulizia file residui"
+        [resid_none]="Non sono presenti file residui."
+        [resid_partial]="Alcuni file residui non sono stati rimossi."
+        [trash_calc]="Stima delle dimensioni dei file nel cestino in corso..."
+        [trash_q]="Sono presenti %s elementi che occupano %s di spazio sul disco, desideri eliminarli definitivamente"
+        [trash_label]="Pulizia cestino"
+        [trash_none]="Il cestino è completamente vuoto, non c'è alcun bisogno di svuotarlo."
+        [finished]="Finito! Premi un tasto qualsiasi per continuare. "
+        [menu_1]="Aggiorna e pulisci tutto"
+        [menu_2]="Aggiorna il sistema"
+        [menu_3]="Pulisci i pacchetti"
+        [menu_4]="Pulisci i file"
+        [menu_7]="Risoluzione problemi frequenti"
+        [menu_8]="Documentazione"
+        [menu_9]="Cambia lingua (%s)"
+        [menu_quit]="ESCI"
+        [menu_select]=" Seleziona un'opzione : "
+        [menu_bad]=" Non esiste l'opzione '%s'. Premi un tasto qualsiasi per continuare. "
+        [ts_intro]="Indicare quale di questi messaggi restituisce il gestore di pacchetti:"
+        [ts_opt_1]="errore: impossibile eseguire l'operazione richiesta (file in conflitto)"
+        [ts_opt_2]="errore: impossibile eseguire l'operazione richiesta (il pacchetto non è valido oppure è corrotto (firma PGP))"
+        [ts_opt_3]="errore: impossibile scaricare il pacchetto '...' da ..."
+        [ts_opt_4]="errore: impossibile bloccare il database: File già esistente"
+        [ts_opt_5]="warning: pkgname: local (1.15.3-2) is newer than reponame (1.15.3-1)"
+        [ts_footer]="Se il problema non è qui elencato si consiglia di chiedere aiuto sul forum online della propria distribuzione."
+        [ts_quit]="Torna al menù principale"
+        [ts_option]="\nOpzione: "
+        [ts_press]="Premi un tasto qualsiasi per continuare. "
+        [err_man]="Controllare le impostazioni di lingua del sistema: la pagina di manuale non è disponibile in questa lingua."
+        [ts_bad]=" Non esiste l'opzione '%s'. Premi un tasto qualsiasi per continuare. "
+      )
+      read -r -d '' MSG['ts_help_1'] <<'EOF' || true
+Questo messaggio di errore compare quando il gestore di pacchetti si accorge che per installare un determinato pacchetto sarebbe necessario sovrascrivere un file già presente nel sistema. Il nome del file in questione viene stampato insieme al messaggio di errore.
+
+Ci sono due possibili soluzioni:
+
+-> se vengono segnalati solo pochi file è possibile rimuoverli manualmente tramite il comando 'sudo rm /percorso/completo/file';
+
+-> se i file sono molto numerosi è possibile automatizzare il processo dando al gestore di pacchetti il permesso di sovrascrivere i file in conflitto; questa opzione va utilizzata il meno possibile perché può avere effetti collaterali anche gravi; per utilizzarla bisogna lanciare il seguente comando di installazione fornendo il nome del pacchetto che causa il problema e il percorso dei file che causano il conflitto: 'sudo pacman -S --overwrite percorsofile nomepacchetto'. Per maggiori informazioni consultare il manuale di 'pacman'.
+EOF
+      read -r -d '' MSG['ts_help_2'] <<'EOF' || true
+Questo messaggio di errore segnala l'impossibilità di verificare correttamente la provenienza di un pacchetto.
+
+Generalmente può essere risolto lanciando i seguenti comandi:
+EOF
+      read -r -d '' MSG['ts_help_3'] <<'EOF' || true
+Questo messaggio di errore compare quando il gestore di pacchetti non riesce a scaricare dai repository online i database o i pacchetti richiesti.
+
+La prima cosa da verificare è la corretta connessione a una rete internet del sistema in uso.
+
+Se il sistema risulta connesso a Internet ma il problema persiste, è probabile che il gestore di pacchetti si stia rivolgendo a un server non funzionante oppure obsoleto; è quindi necessario generare una nuova lista dei mirror; sui sistemi Manjaro Linux è possibile farlo tramite 'pacman-mirrors'.
+
+Il comando consigliato per generare velocemente una nuova lista dei mirror è 'sudo pacman-mirrors -f10'.
+EOF
+      read -r -d '' MSG['ts_help_4'] <<'EOF' || true
+Questo messaggio di errore segnala la presenza di un file di lock, che indica un'operazione in corso da parte del gestore di pacchetti; a volte questo file non viene correttamente cancellato e rimane nonostante non ci sia alcuna operazione in corso.
+
+Dopo aver controllato che non ci sia alcun processo di installazione/aggiornamento in atto (sia da parte di pacman sia da parte dei gestori software da interfaccia grafica), è possibile eliminare il file di lock lanciando il comando 'sudo rm /var/lib/pacman/db.lck'.
+EOF
+      read -r -d '' MSG['ts_help_5'] <<'EOF' || true
+Questo messaggio avverte l'utente che un pacchetto tra quelli installati è a una versione più recente di quella presente nei repository di riferimento della propria distribuzione. La scelta migliore è reinstallare il pacchetto indicato nel messaggio; se i pacchetti sono più di uno è possibile reinstallarli manualmente uno per volta oppure eseguire una sincronizzazione automatica con le versioni nei repository tramite il comando 'sudo pacman -Syuu'.
+EOF
+      ;;
+    rus)
+      _ANSWER_yes=" д Д l L "
+      _ANSWER_no=" н Н n N "
+      _MAN_LNG="ru"
+      MSG=(
+        [err_root]="Этот скрипт не должен запускаться от root.\nЗапустите его от имени обычного пользователя."
+        [err_tput]="ОШИБКА: в системе нет tput, проверьте, что библиотека 'ncurses' установлена правильно."
+        [err_home]="ОШИБКА: переменная \$HOME не задана, невозможно определить путь к домашнему каталогу пользователя."
+        [exit_unexpected]="Скрипт завершился неожиданно. Некоторые сообщения об ошибках можно прочитать в '%s' до следующей перезагрузки.\nНажмите любую клавишу для выхода."
+        [err_negative]="ОШИБКА: невозможно преобразовать отрицательные числа."
+        [err_status]="ОШИБКА: неизвестное состояние '%s', см. функцию end_msg()."
+        [err_default]="ОШИБКА: неизвестный ответ по умолчанию '%s', см. функцию qst_msg()."
+        [err_args1]="Ошибка! Переданы следующие аргументы:"
+        [err_args2]="Cleanupdate не нуждается в аргументах. Подробности — в справочной странице cleanupdate(7)."
+        [st_ok]="ВЫПОЛНЕНО"
+        [st_no]="ОТМЕНЕНО"
+        [st_skip]="ПРОПУЩЕНО"
+        [st_warn]="ВНИМАНИЕ"
+        [q_yes]="[Д/н]?"
+        [q_no]="[д/Н]?"
+        [orphan_search]="Поиск осиротевших пакетов..."
+        [orphan_none]="Осиротевших пакетов нет."
+        [orphan_present]="Есть осиротевшие пакеты; если вы не устанавливали их намеренно, их рекомендуется удалить."
+        [orphan_q]="Найдено осиротевших пакетов: %s, удалить их"
+        [orphan_label]="Осиротевшие пакеты"
+        [hdr_update]="Обновление системы"
+        [up_official_q]="Обновить пакеты из официальных репозиториев"
+        [up_mirror_q]="Список зеркал не обновлялся %s дн., обновить его"
+        [up_mirror_fail]="Обновление списка зеркал"
+        [up_db_fail]="Обновление локальных баз данных"
+        [up_mirror_warn]="Список зеркал обновлён, рекомендуется вручную обновить локальные базы данных pacman."
+        [up_search]="Поиск обновлений..."
+        [up_none]="Обновлений нет."
+        [up_official_label]="Обновление официальных пакетов"
+        [up_official_incomplete]="Обновление официальных пакетов не завершено, обновление AUR пропускается."
+        [aur_q]="Обновить пакеты из AUR"
+        [aur_label]="Обновление AUR"
+        [aur_pamac_note]="Для обновления пакетов AUR используется Pamac; из-за особенностей этой программы будет запущено и обновление официальных пакетов."
+        [aur_no_helper]="Не установлено ни 'yay', ни 'trizen', ни 'pamac', обновить пакеты AUR через этот скрипт невозможно."
+        [hdr_pkg]="Очистка пакетов"
+        [pacc_check1]="Проверка кэша установленных пакетов..."
+        [pacc_label1]="Очистка кэша установленных пакетов"
+        [pacc_none]="Очистка кэша не требуется."
+        [pacc_q1]="Очистить кэш установленных пакетов (сохранив последние 2 версии)"
+        [pacc_check2]="Проверка кэша удалённых пакетов..."
+        [pacc_label2]="Очистка кэша удалённых пакетов"
+        [pacc_q2]="Полностью очистить кэш удалённых пакетов"
+        [pacnew_orphan_q]="Найдено осиротевших файлов '.pacnew': %s (подробнее — в документации, раздел [8]), удалить их"
+        [pacnew_label]="Осиротевшие файлы конфигурации"
+        [pacnew_warn]="Есть новые версии некоторых файлов конфигурации. Оцените изменения командой 'pacdiff'. Подробнее — в документации, раздел [8]."
+        [hdr_file]="Очистка файлов"
+        [journal_q]="Проверить, сколько места занимает журнал"
+        [journal_check]="Проверка размера журнала..."
+        [journal_unknown]="Не удалось определить, сколько места занимает журнал."
+        [journal_q2]="Полезно сократить журнал, продолжить"
+        [journal_label]="Очистка файлов журнала"
+        [journal_small]="Файлы журнала занимают немного места."
+        [log_check]="Поиск устаревших файлов журналов..."
+        [log_label]="Очистка устаревших файлов журналов"
+        [log_q]="Найдено устаревших файлов журналов: %s, удалить их"
+        [log_none]="Устаревших файлов журналов нет."
+        [cache_calc]="Подсчёт места, занятого старым кэшем и миниатюрами..."
+        [cache_q]="Удаление этих файлов освободит %s на диске, продолжить"
+        [cache_label]="Очистка кэша и миниатюр"
+        [cache_none]="Удалять ничего не нужно, эти каталоги достаточно чистые."
+        [resid_search]="Поиск остаточных файлов..."
+        [resid_q]="Найдено остаточных файлов: %s, они занимают %s на диске, удалить их"
+        [resid_label]="Очистка остаточных файлов"
+        [resid_none]="Остаточных файлов нет."
+        [resid_partial]="Некоторые остаточные файлы удалить не удалось."
+        [trash_calc]="Подсчёт размера корзины..."
+        [trash_q]="В корзине элементов: %s, они занимают %s на диске, удалить их безвозвратно"
+        [trash_label]="Очистка корзины"
+        [trash_none]="Корзина пуста, очищать нечего."
+        [finished]="Готово! Нажмите любую клавишу для продолжения. "
+        [menu_1]="Обновить и очистить всё"
+        [menu_2]="Обновить систему"
+        [menu_3]="Очистить пакеты"
+        [menu_4]="Очистить файлы"
+        [menu_7]="Решение частых ошибок"
+        [menu_8]="Документация"
+        [menu_9]="Сменить язык (%s)"
+        [menu_quit]="ВЫХОД"
+        [menu_select]=" Выберите пункт : "
+        [menu_bad]=" Пункта '%s' не существует. Нажмите любую клавишу для продолжения. "
+        [ts_intro]="Укажите, какое из этих сообщений выводит менеджер пакетов:"
+        [ts_opt_1]="ошибка: не удалось завершить транзакцию (конфликтующие файлы)"
+        [ts_opt_2]="ошибка: не удалось завершить транзакцию (недопустимый или повреждённый пакет (подпись PGP))"
+        [ts_opt_3]="ошибка: не удалось получить файл '...' из ..."
+        [ts_opt_4]="ошибка: не удалось начать транзакцию (невозможно заблокировать базу данных)"
+        [ts_opt_5]="предупреждение: pkgname: local (1.15.3-2) is newer than reponame (1.15.3-1)"
+        [ts_footer]="Если вашей проблемы нет в списке, обратитесь за помощью на форум вашего дистрибутива."
+        [ts_quit]="Вернуться в главное меню"
+        [ts_option]="\nПункт: "
+        [ts_press]="Нажмите любую клавишу для продолжения. "
+        [err_man]="Проверьте языковые настройки системы: справочная страница недоступна на этом языке."
+        [ts_bad]=" Пункта '%s' не существует. Нажмите любую клавишу для продолжения. "
+      )
+      read -r -d '' MSG['ts_help_1'] <<'EOF' || true
+Это сообщение появляется, когда менеджеру пакетов для установки пакета нужно перезаписать уже существующий файл. Имя этого файла выводится вместе с сообщением об ошибке.
+
+Есть два возможных решения:
+
+-> если конфликтующих файлов немного, их можно удалить вручную командой 'sudo rm /путь/к/файлу';
+
+-> если конфликтующих файлов много, можно разрешить pacman перезаписать их; этот параметр опасен и должен применяться только при необходимости; для этого возьмите из сообщения об ошибке имя пакета и пути к конфликтующим файлам и выполните 'sudo pacman -S --overwrite путь_к_файлу имя_пакета'. Подробности — в справке по 'pacman'.
+EOF
+      read -r -d '' MSG['ts_help_2'] <<'EOF' || true
+Это сообщение появляется, когда pacman не может проверить источник пакета.
+
+Обычно проблему решают следующие команды:
+EOF
+      read -r -d '' MSG['ts_help_3'] <<'EOF' || true
+Это сообщение появляется, когда pacman не может скачать нужные пакеты или базы данных из сетевых репозиториев.
+
+Сначала убедитесь, что компьютер подключён к сети.
+
+Если подключение есть, а проблема остаётся, возможно, pacman обращается к неработающему или устаревшему серверу; в этом случае нужно сформировать новый список зеркал; в Manjaro Linux это делается командой 'pacman-mirrors'.
+
+Чтобы быстро получить новый список зеркал, рекомендуется команда 'sudo pacman-mirrors -f10'.
+EOF
+      read -r -d '' MSG['ts_help_4'] <<'EOF' || true
+Это сообщение появляется, когда pacman находит файл блокировки, который означает, что идёт операция с пакетами; иногда такой файл не удаляется и остаётся после завершения операции.
+
+Убедившись, что ни pacman, ни графическая программа управления пакетами ничего не устанавливает и не обновляет, файл блокировки можно удалить командой 'sudo rm /var/lib/pacman/db.lck'.
+EOF
+      read -r -d '' MSG['ts_help_5'] <<'EOF' || true
+Это предупреждение появляется, когда версия установленного пакета новее, чем в репозиториях вашего дистрибутива. Простейшее решение — переустановить пакет, названный в предупреждении; если таких пакетов несколько, переустановите их по одному или выполните автоматическую синхронизацию с репозиториями командой 'sudo pacman -Syuu'.
+EOF
+      ;;
+    *)
+      echo "Unknown language '$1'." 1>&2
+      exit 1
+      ;;
+  esac
+}
+
+load_messages "$_LNG"
+
+#
+# Function to print a message from the catalog, filling the "%s" placeholders
+# with the extra arguments.
+# Usage: say "message" [arguments...]
+#
+function say {
+  if [[ ! -v MSG[$1] ]]; then
+    echo "Internal error: missing message '$1' for language '$_LNG'." 1>&2
+    exit 1
+  fi
+  local -a args=("${@:2}")
+  # The format string is taken from the catalog, not from user input.
+  # shellcheck disable=SC2059
+  printf -- "${MSG[$1]}\n" "${args[@]}"
+}
 
 # This script should not be executed as root.
 if [[ "$(id -u)" = "0" ]]; then
-  echo "This script should not be executed as root." 1>&2
-  echo "Please retry running it as user." 1>&2
+  say "err_root" 1>&2
   exit 126
 fi
 
 # Check if tput is installed, otherwise some commands can't work
 if [[ ! $(command -v tput) ]]; then
-  if [[ $_LNG = ita ]]; then
-    echo "ERRORE: tput non è presente sul sistema, verificare che la"\
-      "libreria 'ncurses' sia installata correttamente." 1>&2
-  else
-    echo "ERROR: tput is not present in the system, verify that"\
-      "verify that 'ncurses' library is properly installed." 1>&2
-  fi
+  say "err_tput" 1>&2
   exit 1
 fi
 
@@ -63,10 +489,6 @@ _GREEN=$(tput setaf 2)
 _YELLOW=$(tput setaf 3)
 _AQUA=$(tput setaf 6)
 readonly _BOLD _NORMAL _RED _GREEN _YELLOW _AQUA
-
-# Define TTY, in order to tell if we are on TTY or PTS
-TTY=$(tty)
-export TTY
 
 # check if env variable is set in the right way
 # https://stackoverflow.com/questions/3601515
@@ -85,54 +507,50 @@ else
   pkttyagent -p "$_SHPID" --fallback &
   unset _SHPID
   _PKPID=$!
-  readonly _SHPID
+  readonly _PKPID
 fi
 readonly _SUDO
 
+# $USER is used to select the files owned by the user
+: "${USER:=$(id -un)}"
+
 # Check if $HOME is defined, otherwise many commands can't work
-if [[ -z $HOME ]]; then
-  if [[ $_LNG = ita ]]; then
-    echo "ERRORE: la variabile d'ambiente $HOME è vuota,"\
-      "è impossibile ottenere il percorso per la home dell'utente." 1>&2
-  else
-    echo "ERROR: $HOME variable not set properly,"\
-      "it is impossible to get the path of user's home." 1>&2
-  fi
+if [[ -z ${HOME:-} ]]; then
+  say "err_home" 1>&2
   exit 1
 fi
+
+# Define little function to print errors in stderr and in a logfile
+function print_errors {
+  tee --append "$logfile" 1>&2
+}
 
 #
 # Function that prints warning message and wait for user input when the script
 #  terminates unexpectedly.
 #
 function exit_trap {
+  # errexit applies inside the trap too: none of these commands may change
+  #  the exit status of the script or hide the message.
   if [[ "$_SUDO" = pkexec ]]; then
     # Kill pkttyagent process
-    kill "$_PKPID"
+    kill "$_PKPID" 2> /dev/null || true
   fi
   echo 1>&2
   echo 1>&2
-  if [[ $_LNG = ita ]]; then
-    echo "Lo script è terminato in modo non previsto. È possibile"\
-      "rileggere alcuni messaggi di errore nel file '/tmp/cleanupdate.log'"\
-      "fino al prossimo riavvio." 1>&2
-    echo "Premere un tasto qualsiasi per uscire." 1>&2
-  else
-    echo "Script terminated unexpectedly. It is possible to read some error"\
-      "messages also in '/tmp/cleanupdate.log' until the next reboot."\
-      1>&2
-    echo "Press any key to exit." 1>&2
-  fi
-  read -rs -n1
+  say "exit_unexpected" "$logfile" 1>&2
+  read -rs -n1 2> /dev/null || true
 }
+
+# Initialise logfile with current date and time. It lives in a private
+#  directory, so no other user can read it or prepare the file in advance.
+logfile_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/cleanupdate.XXXXXXXX")
+logfile="$logfile_dir/cleanupdate.log"
+readonly logfile_dir logfile
+echo -e "\n$(date -R) --- Cleanupdate errors log\n" >> "$logfile"
 
 # Define trap for any type of EXIT, calls the previous defined function
 trap exit_trap EXIT
-
-# Define little function to print errors in stderr and in a logfile
-function print_errors {
-  tee --append "$logfile" 1>&2
-}
 
 #
 # Function to convert file size in a format easier to read, it receives file
@@ -150,13 +568,7 @@ function human_size {
   elif [[ $num -ge 0 ]]; then
     num="$num B"
   else
-    if [[ $_LNG = ita ]]; then
-      echo "ERRORE: impossibile convertire numeri negativi." | \
-        print_errors
-    else
-      echo "ERROR: it's not possible to convert negative numbers." | \
-        print_errors
-    fi
+    say "err_negative" | print_errors
     exit 1
   fi
   echo "$num"
@@ -164,62 +576,40 @@ function human_size {
 
 #
 # Function to print a message after a transaction, communicating if it has been
-#  executed, has been cenceled or has been skipped because unuseful.
-# Usage: end_msg "ok|no|skip|warn" "message"
+#  executed, has been canceled or has been skipped because useless.
+# Usage: end_msg "ok|no|skip|warn" "message" [arguments...]
+#
 function end_msg {
   local mod=$1
-  local msg=$2
-  if [[ $mod = ok ]]; then
-    if [[ $_LNG = ita ]]; then
-      echo "${_BOLD}[${_GREEN}ESEGUITO${_NORMAL}"\
-        "${_BOLD}] $msg ${_NORMAL}"
-    else
-      echo "${_BOLD}[${_GREEN}DONE${_NORMAL}${_BOLD}]"\
-        "$msg ${_NORMAL}"
-    fi
-  elif [[ $mod = no ]]; then
-    if [[ $_LNG = ita ]]; then
-      echo "${_BOLD}[${_RED}ANNULLATO${_NORMAL}${_BOLD}]"\
-        "$msg ${_NORMAL}"
-    else
-      echo "${_BOLD}[${_RED}CANCELED${_NORMAL}${_BOLD}]"\
-        "$msg ${_NORMAL}"
-    fi
-  elif [[ $mod = skip ]]; then
-    if [[ $_LNG = ita ]]; then
-      echo "${_BOLD}[${_AQUA}SALTATO${_NORMAL}${_BOLD}]"\
-        "$msg ${_NORMAL}"
-    else
-      echo "${_BOLD}[${_AQUA}SKIPPED${_NORMAL}${_BOLD}]"\
-        "$msg ${_NORMAL}"
-    fi
-  elif [[ $mod = warn ]]; then
-    if [[ $_LNG = ita ]]; then
-      echo "${_BOLD}[${_YELLOW}ATTENZIONE${_NORMAL}"\
-        "${_BOLD}] $msg ${_NORMAL}"
-    else
-      echo "${_BOLD}[${_YELLOW}WARNING${_NORMAL}"\
-        "${_BOLD}] $msg ${_NORMAL}"
-    fi
-  else
-    if [[ $_LNG = ita ]]; then
-      echo "ERRORE: modalità sconosciuta, vedere funzione end_msg()." | \
-        print_errors
-    else
-      echo "ERROR: unknown option, see end_msg() function." | print_errors
-    fi
-    exit 1
-  fi
+  shift
+  local label color
+  case $mod in
+    ok)   label=${MSG[st_ok]};   color=$_GREEN ;;
+    no)   label=${MSG[st_no]};   color=$_RED ;;
+    skip) label=${MSG[st_skip]}; color=$_AQUA ;;
+    warn) label=${MSG[st_warn]}; color=$_YELLOW ;;
+    *)
+      say "err_status" "$mod" | print_errors
+      exit 1
+      ;;
+  esac
+  local -a args=("${@:2}")
+  printf '%s[%s%s%s]%s ' "$_BOLD" "$color" "$label" "$_NORMAL" "$_BOLD"
+  # shellcheck disable=SC2059
+  printf -- "${MSG[$1]}"
+  printf ' %s\n' "$_NORMAL"
 }
 
 #
 # Function to print a question, setting the default answer.
-# Returns 0 for positive answer, 1 for negative answer.
-# Usage: qst_msg "yes|no" "question" && answer=yes || answer=no
+# Returns 0 for positive answer, 1 for negative answer. A closed stdin is
+# never an answer, and never a consent.
+# Usage: qst_msg "yes|no" "question" [arguments...] && answer=yes || answer=no
 #
 function qst_msg {
   local mod=$1
-  local msg=$2
+  shift
+  local -a args=("$@")
   # Empty stdin buffer, this way the distract user can not answer to every
   # question just pressing enter N times when the script begins.
   local discard
@@ -228,50 +618,27 @@ function qst_msg {
   read -r -t 0.1 -n 1000 discard
   set -e
   unset discard
-  if [[ $mod = yes ]]; then
-    if [[ $_LNG = ita ]]; then
-      echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD}"\
-        "$msg [S/n]?${_NORMAL} "
-    else
-      echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD}"\
-        "$msg [Y/n]?${_NORMAL} "
-    fi
-    read -r sure
-    if [[ $sure = n || $sure = N ]]; then
-      return 1
-    else
-      return 0
-    fi
-  elif [[ $mod = no ]]; then
-    if [[ $_LNG = ita ]]; then
-      echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD}"\
-        "$msg [s/N]?${_NORMAL} "
-      read -r sure
-      if [[ $sure = s || $sure = S ]]; then
-        return 0
-      else
-        return 1
-      fi
-    else
-      echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD}"\
-        "$msg [y/N]?${_NORMAL} "
-      read -r sure
-      if [[ $sure = y || $sure = Y ]]; then
-        return 0
-      else
-        return 1
-      fi
-    fi
-  else
-    if [[ $_LNG = ita ]]; then
-      echo "ERRORE: risposta predefinita sconosciuta, vedere funzione"\
-        "qst_msg()." | print_errors
-    else
-      echo "ERROR: unknown default answer, see qst_msg() function." | \
-        print_errors
-    fi
-    exit 1
+  local hint answers
+  case $mod in
+    yes) hint=${MSG[q_yes]}; answers=$_ANSWER_no ;;
+    no)  hint=${MSG[q_no]};  answers=$_ANSWER_yes ;;
+    *)
+      say "err_default" "$mod" | print_errors
+      exit 1
+      ;;
+  esac
+  echo -n "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD} "
+  # shellcheck disable=SC2059
+  printf -- "${MSG[$1]} %s${_NORMAL} " "${args[@]:1}" "$hint"
+  local answer="" eof=0
+  read -r answer || eof=1
+  answer=" ${answer:-} "
+  if [[ $eof = 0 && $answers == *"$answer"* ]]; then
+    # The answer selects the non-default option.
+    [[ $mod = yes ]] && return 1 || return 0
   fi
+  # No answer (Enter) selects the default option.
+  [[ $mod = yes ]]
 }
 
 #
@@ -280,22 +647,15 @@ function qst_msg {
 #
 function check_args {
   if [[ $# -gt 0 ]] ; then
-    if [[ $_LNG = ita ]]; then
-      echo "Errore! Sono stati forniti i seguenti argomenti:" | \
-        print_errors
-    else
-      echo "Error! Some arguments have been provided:" | print_errors
-    fi
-    echo -en "\\t" | print_errors ; for i in "$@" ; \
-    do echo -n "$i" | print_errors ; echo -n " " | print_errors ; done ; \
-    echo | print_errors ; echo | print_errors
-    if [[ $_LNG = ita ]]; then
-      echo "Cleanupdate non ha bisogno di alcun argomento. Per maggiori"\
-        "informazioni leggere il manuale cleanupdate(7)." | print_errors
-    else
-      echo "Cleanupdate doesn't need any argument. For further"\
-        "information read the manual page cleanupdate(7)."| print_errors
-    fi
+    say "err_args1" | print_errors
+    echo -en "\t" | print_errors
+    local i
+    for i in "$@" ; do
+      echo -n "$i " | print_errors
+    done
+    echo | print_errors
+    echo | print_errors
+    say "err_args2" | print_errors
     exit 1
   fi
 }
@@ -305,59 +665,32 @@ function check_args {
 #  wants to remove them.
 #
 function orph_pkgs {
-  echo -e "\\nStart orph_pkgs()\\n" >> "$logfile"
+  echo -e "\nStart orph_pkgs()\n" >> "$logfile"
   echo
-  function end_orph {
-    if [[ $_LNG = ita ]]; then
-      end_msg "$1" "Pacchetti orfani"
-    else
-      end_msg "$1" "Orphan packages"
-    fi
-  }
-  if [[ $_LNG = ita ]]; then
-    echo "Ricerca pacchetti orfani in corso..."
-  else
-    echo "Looking for orphan packages..."
-  fi
-  local -a orphans=""
+  say "orphan_search"
+  local -a orphans=()
   if pacman -Qdtq >/dev/null ; then
     readarray -t orphans < <( pacman -Qdtq )
   fi
-  if [[ -n ${orphans[0]} ]]; then
-    if [[ $_LNG = ita ]]; then
-      end_msg "warn" "Sono presenti pacchetti orfani, se non sono stati installati volontariamente ne è consigliata la rimozione."
-    else
-      end_msg "warn" "There are orphan packages, if you haven't installed them explicitly it's a good choice to remove them."
-    fi
-    for i in "${orphans[@]}"; do
-      echo "$i"
-    done | column -x
-    if [[ $_LNG = ita ]]; then
-      qst_msg "no" "Sono presenti ${#orphans[@]} pacchetti orfani, desideri rimuoverli" && sure=yes || sure=no
-    else
-      qst_msg "no" "There are ${#orphans[@]} orphaned packages, do you want to remove them" && sure=yes || sure=no
-    fi
+  if [[ -n "${orphans[*]}" ]]; then
+    end_msg "warn" "orphan_present"
+    printf '%s\n' "${orphans[@]}" | column -x
+    qst_msg "no" "orphan_q" "${#orphans[@]}" && sure=yes || sure=no
     if [[ $sure != no ]]; then
       if $_SUDO pacman --color always --noconfirm -Rs \
           "${orphans[@]}" 2> >(print_errors); then
-        end_orph "ok"
+        end_msg "ok" "orphan_label"
       else
-        end_orph "no"
+        end_msg "no" "orphan_label"
       fi
     else
-      end_orph "no"
+      end_msg "no" "orphan_label"
     fi
-    echo
   else
-    if [[ $_LNG = ita ]]; then
-      echo "Non sono presenti pacchetti orfani."
-      end_orph "skip"
-    else
-      echo "There are no orphan packages."
-      end_orph "skip"
-    fi
-    echo
+    say "orphan_none"
+    end_msg "skip" "orphan_label"
   fi
+  echo
 }
 
 #
@@ -365,150 +698,84 @@ function orph_pkgs {
 # Database sync, package upgrade, AUR upgrade.
 #
 function sys_update {
-  echo -e "\\nStart sys_update()\\n" >> "$logfile"
-  if [[ $_LNG = ita ]]; then
-    echo " ${_BOLD}::Aggiornamento del sistema::${_NORMAL} "
-  else
-    echo " ${_BOLD}::System update::${_NORMAL} "
-  fi
+  echo -e "\nStart sys_update()\n" >> "$logfile"
+  echo " ${_BOLD}::$(say "hdr_update")::${_NORMAL} "
   echo
-  function end_sysup {
-    if [[ $_LNG = ita ]]; then
-      end_msg "$1" "Aggiornamento pacchetti ufficiali"
-    else
-      end_msg "$1" "Official packages upgrade"
-    fi
-  }
-  if [[ $_LNG = ita ]]; then
-    qst_msg "yes" "Desideri aggiornare i pacchetti ufficiali" && sure=yes || sure=no
-  else
-    qst_msg "yes" "Do you want to upgrade official packages" && sure=yes || sure=no
-  fi
+  qst_msg "yes" "up_official_q" && sure=yes || sure=no
   if [[ $sure != no ]]; then
     # compute age of mirrorlist in days from last modification
-    local ml_age=$(( ($(date +%s) - \
-      $(stat --format %Y /etc/pacman.d/mirrorlist)) / 86400 ))
+    local ml_age=0
+    if [[ -e /etc/pacman.d/mirrorlist ]]; then
+      ml_age=$(( ($(date +%s) - \
+        $(stat --format %Y /etc/pacman.d/mirrorlist)) / 86400 ))
+    fi
     if [[ $(command -v pacman-mirrors) && $ml_age -gt 0 ]]; then
-      if [[ $_LNG = ita ]]; then
-        qst_msg "yes" "La lista dei mirror non viene aggiornata da $ml_age giorno(i), desideri aggiornarla" && sure=yes || sure=no
-      else
-        qst_msg "yes" "The mirror list is $ml_age day(s) old, do you want to refresh it" && sure=yes || sure=no
-      fi
+      qst_msg "yes" "up_mirror_q" "$ml_age" && sure=yes || sure=no
       if [[ $sure != no ]]; then
         if ! $_SUDO pacman-mirrors --fasttrack 10 2> >(print_errors) ; then
-          if [[ $_LNG = ita ]]; then
-            end_msg "no" "Aggiornamento mirrorlist"
-          else
-            end_msg "no" "Mirrorlist refresh"
-          fi
+          end_msg "no" "up_mirror_fail"
         fi
         if ! $_SUDO pacman -Syy 2> >(print_errors); then
-          if [[ $_LNG = ita ]]; then
-            end_msg "warn" "La lista dei mirror è stata aggiornata, si raccomanda un aggiornamento manuale dei database locali di pacman."
-          else
-            end_msg "warn" "Mirrorlist refreshed, it is reccomended to manual refresh pacman local databases."
-          fi
+          end_msg "warn" "up_mirror_warn"
           exit 1
         fi
       else
         if ! $_SUDO pacman -Sy 2> >(print_errors); then
-          if [[ $_LNG = ita ]]; then
-            end_msg "no" "Aggiornamento database locali"
-          else
-            end_msg "no" "Local database refresh"
-          fi
+          end_msg "no" "up_db_fail"
         fi
       fi
     else
       if ! $_SUDO pacman -Sy 2> >(print_errors); then
-        if [[ $_LNG = ita ]]; then
-          end_msg "no" "Aggiornamento database locali"
-        else
-          end_msg "no" "Local database refresh"
-        fi
+        end_msg "no" "up_db_fail"
       fi
     fi
-    if [[ $_LNG = ita ]]; then
-      echo "Ricerca aggiornamenti in corso..."
-    else
-      echo "Looking for updates..."
-    fi
+    say "up_search"
     if [[ -n $(pacman -Qu 2> /dev/null) ]]; then
       # This way any pacman error during update doesn't stop the script
       if $_SUDO pacman -Su --color always 2> >(print_errors); then
-        end_sysup "ok"
+        end_msg "ok" "up_official_label"
       else
-        end_sysup "no"
+        end_msg "no" "up_official_label"
+        # The databases were refreshed but the packages were not upgraded:
+        #  building AUR packages now would mean a partial upgrade.
+        end_msg "warn" "up_official_incomplete"
+        echo
+        return
       fi
     else
-      if [[ $_LNG = ita ]]; then
-        echo "Non sono disponibili nuovi aggiornamenti."
-        end_sysup "skip"
-      else
-        echo "There isn't any available update."
-        end_sysup "skip"
-      fi
+      say "up_none"
+      end_msg "skip" "up_official_label"
     fi
   else
-    end_sysup "no"
+    end_msg "no" "up_official_label"
   fi
   echo
-  function end_aurup {
-    if [[ $_LNG = ita ]]; then
-      end_msg "$1" "Aggiornamento AUR"
-    else
-      end_msg "$1" "AUR upgrade"
-    fi
-  }
-  if [[ $_LNG = ita ]]; then
-    qst_msg "yes" "Desideri aggiornare i pacchetti di AUR" && sure=yes || sure=no
-  else
-    qst_msg "yes" "Do you want to upgrade AUR packages" && sure=yes || sure=no
-  fi
+  qst_msg "yes" "aur_q" && sure=yes || sure=no
   if [[ $sure != no ]]; then
     orph_pkgs
     # Check if yay, trizen or pamac are installed
+    local helper=""
     if [[ $(command -v yay) ]]; then
-      if yay -Sua 2> >(print_errors) ; then
-        end_aurup "ok"
-      else
-        end_aurup "no"
-      fi
+      helper="yay -Sua"
     elif [[ $(command -v trizen) ]]; then
-      if trizen -Sua 2> >(print_errors) ; then
-        end_aurup "ok"
-      else
-        end_aurup "no"
-      fi
+      helper="trizen -Sua"
     elif [[ $(command -v pamac) ]]; then
-      if [[ $_LNG = ita ]]; then
-        echo "Verrà utilizzato Pamac per eseguire l'aggiornamento dei"\
-          "pacchetti di AUR, date le caratteristiche di questo strumento"\
-          "verrà anche avviato l'aggiornamento dei pacchetti ufficiali."
+      say "aur_pamac_note"
+      helper="pamac update --aur"
+    fi
+    if [[ -n $helper ]]; then
+      # shellcheck disable=SC2086
+      if $helper 2> >(print_errors) ; then
+        end_msg "ok" "aur_label"
       else
-        echo "Pamac is used to upgrade AUR packages, because of the"\
-          "tool's characteristics an upgrade of official packages will"\
-          "also be triggered."
-      fi
-      if pamac update --aur 2> >(print_errors) ; then
-        end_aurup "ok"
-      else
-        end_aurup "no"
+        end_msg "no" "aur_label"
       fi
     else
-      if [[ $_LNG = ita ]]; then
-        echo "Non risulta installato 'yay', 'trizen' né 'pamac', non è"\
-          "possibile accedere agli aggiornamenti AUR tramite questo"\
-          "script."
-        end_aurup "skip"
-      else
-        echo "You don't have 'yay', 'trizen' or 'pamac' installed,"\
-          "you can't access AUR updates through this script."
-        end_aurup "skip"
-      fi
+      say "aur_no_helper"
+      end_msg "skip" "aur_label"
     fi
   else
-    end_aurup "no"
+    end_msg "no" "aur_label"
   fi
 }
 
@@ -517,144 +784,82 @@ function sys_update {
 # Orphaned packages cleaning, cache cleaning, database optimization.
 #
 function clean_pkg {
-  echo -e "\\nStart clean_pkg()\\n" >> "$logfile"
-  if [[ $_LNG = ita ]]; then
-    echo " ${_BOLD}::Pulizia pacchetti::${_NORMAL} "
-  else
-    echo " ${_BOLD}::Packages cleaning::${_NORMAL} "
-  fi
+  echo -e "\nStart clean_pkg()\n" >> "$logfile"
+  echo " ${_BOLD}::$(say "hdr_pkg")::${_NORMAL} "
   orph_pkgs
 
-  if [[ $_LNG = ita ]]; then
-    echo "Controllo cache dei pacchetti installati in corso..."
+  local i=0
+  local -a pacnews=()
+  say "pacc_check1"
+  if [[ $(paccache -dk2) = *"no candidate packages found for pruning"* ]]; then
+    say "pacc_none"
+    end_msg "skip" "pacc_label1"
   else
-    echo "Checking installed package cache..."
-  fi
-  function end_pacc {
-    if [[ $_LNG = ita ]]; then
-      end_msg "$1" "Pulizia cache pacchetti installati"
-    else
-      end_msg "$1" "Installed packages cache cleaning"
-    fi
-  }
-  if paccache -dk2 | grep -q "no candidate packages found for pruning"; then
-    if [[ $_LNG = ita ]]; then
-      echo "Pulizia cache non necessaria."
-      end_pacc "skip"
-    else
-      echo "Cache cleaning not required."
-      end_pacc "skip"
-    fi
-  else
-    if [[ $_LNG = ita ]]; then
-      qst_msg "yes" "Desideri pulire la cache dei pacchetti installati (conservando le ultime 2 versioni)" && sure=yes || sure=no
-    else
-      qst_msg "yes" "Do you want to clean the cache of installed packages (keeping 2 versions)" && sure=yes || sure=no
-    fi
+    qst_msg "yes" "pacc_q1" && sure=yes || sure=no
     if [[ $sure != no ]]; then
       if $_SUDO paccache -rk2 --nocolor 2> >(print_errors); then
-        end_pacc "ok"
+        end_msg "ok" "pacc_label1"
       else
-        end_pacc "no"
+        end_msg "no" "pacc_label1"
       fi
     else
-      end_pacc "no"
+      end_msg "no" "pacc_label1"
     fi
   fi
   echo
-  if [[ $_LNG = ita ]]; then
-    echo "Controllo cache dei pacchetti disinstallati in corso..."
+  say "pacc_check2"
+  if [[ $(paccache -duk0) = *"no candidate packages found for pruning"* ]]; then
+    say "pacc_none"
+    end_msg "skip" "pacc_label2"
   else
-    echo "Checking uninstalled package cache..."
-  fi
-  function end_pacc {
-    if [[ $_LNG = ita ]]; then
-      end_msg "$1" "Pulizia cache pacchetti disinstallati"
-    else
-      end_msg "$1" "Uninstalled packages cache cleaning"
-    fi
-  }
-  if paccache -duk0 | grep -q "no candidate packages found for pruning"; then
-    if [[ $_LNG = ita ]]; then
-      echo "Pulizia cache non necessaria."
-      end_pacc "skip"
-    else
-      echo "Cache cleaning not required."
-      end_pacc "skip"
-    fi
-  else
-    if [[ $_LNG = ita ]]; then
-      qst_msg "yes" "Desideri pulire completamente la cache dei pacchetti disinstallati" && sure=yes || sure=no
-    else
-      qst_msg "yes" "Do you want to completely clean the cache of uninstalled packages" && sure=yes || sure=no
-    fi
+    qst_msg "yes" "pacc_q2" && sure=yes || sure=no
     if [[ $sure != no ]]; then
       if $_SUDO paccache -ruk0 --nocolor 2> >(print_errors); then
-        end_pacc "ok"
+        end_msg "ok" "pacc_label2"
       else
-        end_pacc "no"
+        end_msg "no" "pacc_label2"
       fi
     else
-      end_pacc "no"
+      end_msg "no" "pacc_label2"
     fi
   fi
   echo
   # Here we'll check for '.pacnew' files, then catch '.pacnew' files that are
   #  useless (there is 'foo.conf.pacnew' and not 'foo.conf'), finally warn the
   #  user about it.
-  # Temporarely disable pipefail option, find often reports non critical errors.
+  # Temporarily disable pipefail option, find often reports non critical errors.
   set +o pipefail
-  local i=0
-  local -a pacnews=""
   while IFS= read -r -d '' file; do
     pacnews[i++]="$file"
   done < <(find /etc -name "*.pacnew" -print0 2>>"$logfile")
   set -o pipefail
-  local -a orphan_pacnews=""
-  if [[ -n ${pacnews[0]} ]]; then
-    local -i j=0
+  local -a orphan_pacnews=()
+  if [[ -n "${pacnews[*]}" ]]; then
+    local pacold
     for i in "${pacnews[@]}"; do
-      local pacold=${i//\.pacnew/}
+      pacold=${i%.pacnew}
       if [[ ! -f "$pacold" ]]; then
-        orphan_pacnews[j++]="$pacold.pacnew"
+        orphan_pacnews+=("$i")
       fi
     done
   fi
-  if [[ -n ${orphan_pacnews[0]} ]]; then
+  if [[ -n "${orphan_pacnews[*]}" ]]; then
     echo
-    for i in "${orphan_pacnews[@]}"; do
-      echo "$i"
-    done
-    if [[ $_LNG = ita ]]; then
-      qst_msg "yes" "Sono presenti questi ${#orphan_pacnews[@]} file '.pacnew' orfani (consultare la documentazione [8] per maggiori informazioni), vuoi eliminarli" && sure=yes || sure=no
-    else
-      qst_msg "yes" "These are ${#orphan_pacnews[@]} orphan '.pacnew' files (read documentation [8] for further information), do you want to erase them" && sure=yes || sure=no
-    fi
-    function end_pnew {
-      if [[ $_LNG = ita ]]; then
-        end_msg "$1" "File di configurazione orfani"
-      else
-        end_msg "$1" "Orphan configuration files"
-      fi
-    }
+    printf '%s\n' "${orphan_pacnews[@]}"
+    qst_msg "no" "pacnew_orphan_q" "${#orphan_pacnews[@]}" && sure=yes || sure=no
     if [[ $sure != no ]]; then
-      # shellcheck disable=SC2068
-      if $_SUDO rm -f ${orphan_pacnews[@]} 2> >(print_errors); then
-        end_pnew "ok"
+      if $_SUDO rm -f -- "${orphan_pacnews[@]}" 2> >(print_errors); then
+        end_msg "ok" "pacnew_label"
       else
-        end_pnew "no"
+        end_msg "no" "pacnew_label"
       fi
     else
-      end_pnew "no"
+      end_msg "no" "pacnew_label"
     fi
   fi
-  if [[ -n ${pacnews[0]} && ( ${#pacnews[@]} -gt ${#orphan_pacnews[@]} || -z ${orphan_pacnews[0]} ) ]]; then
+  if [[ -n "${pacnews[*]}" && ${#pacnews[@]} -gt ${#orphan_pacnews[@]} ]]; then
     echo
-    if [[ $_LNG = ita ]]; then
-      end_msg "warn" "Sono presenti nuove versioni di alcuni file di configurazione. Valutare le modifiche tramite il comando 'pacdiff'. Consultare la documentazione [8] per maggiori informazioni."
-    else
-      end_msg "warn" "There are updated version of some configuration files. Assess the changes with the command 'pacdiff'. Read documentation [8] for further information."
-    fi
+    end_msg "warn" "pacnew_warn"
   fi
 }
 
@@ -663,139 +868,85 @@ function clean_pkg {
 # Cache & thumbs cleaning, residual file cleaning, trash cleaning.
 #
 function clean_file {
-  echo -e "\\nStart clean_file()\\n" >> "$logfile"
-  if [[ $_LNG = ita ]]; then
-    echo " ${_BOLD}::Pulizia file::${_NORMAL} "
-  else
-    echo " ${_BOLD}::Files cleaning::${_NORMAL} "
-  fi
+  echo -e "\nStart clean_file()\n" >> "$logfile"
+  echo " ${_BOLD}::$(say "hdr_file")::${_NORMAL} "
   if [[ "$(cat /proc/1/comm)" = systemd ]]; then
     echo
-    function end_journal {
-      if [[ $_LNG = ita ]]; then
-        end_msg "$1" "Pulizia file di log"
-      else
-        end_msg "$1" "Log files cleaning"
-      fi
-    }
-    if [[ $_LNG = ita ]]; then
-      qst_msg "yes" "Desideri controllare la dimensione del journal log" && sure=yes || sure=no
-    else
-      qst_msg "yes" "Do you want to check journal log disk usage" && sure=yes || sure=no
-    fi
+    qst_msg "yes" "journal_q" && sure=yes || sure=no
     if [[ $sure != no ]]; then
-      if [[ $_LNG = ita ]]; then
-        echo "Controllo della dimensione del journal log in corso..."
-      else
-        echo "Checking journal log disk usage..."
-      fi
+      say "journal_check"
       # Check journal log files, consider realistic cases only order of MB and GB.
+      #  The size is looked up in the C locale and with a decimal point, so
+      #  that a localized output cannot break the number.
       local log_size
-      local -a size_arr
-      # Assign variable without spawning subshell using a FIFO
-      # https://stackoverflow.com/questions/21632126
-      mkfifo /tmp/cu_fifo; exec 3<> /tmp/cu_fifo; unlink /tmp/cu_fifo
-      $_SUDO journalctl --disk-usage 2>>"$logfile" | sed -e "s/[a-z]//g" | \
-        sed -e "s/\\s\\+/ /g" | cut -d" " -f 2 >&3
-      read -r -u3 size_arr
-      exec 3>&-
-      log_size=${size_arr[0]}
-      if echo "$log_size" | grep -q G ; then
-        log_size=$(echo "1000*${log_size/[A-Z]/}" | bc)
+      log_size=$(LC_ALL=C $_SUDO journalctl --disk-usage 2> >(print_errors) | \
+        tr ',' '.' | grep -oE '[0-9]+([.][0-9]+)?[KMGT]' | head -n 1) || true
+      if [[ $log_size =~ ^([0-9]+)([.][0-9]+)?([KMGT])$ ]]; then
+        local -i size_mb=${BASH_REMATCH[1]}
+        case ${BASH_REMATCH[3]} in
+          K) size_mb=$(( size_mb / 1000 )) ;;
+          G) size_mb=$(( size_mb * 1000 )) ;;
+          T) size_mb=$(( size_mb * 1000000 )) ;;
+        esac
+        log_size=$size_mb
       else
-        log_size=${log_size/[A-Z]/}
+        log_size=""
       fi
-      log_size=${log_size/\.*/}
-      if [[ $log_size -ge 200 ]]; then
-        if [[ $_LNG = ita ]]; then
-          qst_msg "yes" "Potrebbe essere utile restringere il journal log, vuoi procedere" && sure=yes || sure=no
-        else
-          qst_msg "yes" "It may be useful to trim journal log, do you want to continue" && sure=yes || sure=no
-        fi
+      if [[ -z $log_size ]]; then
+        end_msg "warn" "journal_unknown"
+      elif [[ $log_size -ge 200 ]]; then
+        qst_msg "yes" "journal_q2" && sure=yes || sure=no
         if [[ $sure != no ]]; then
-          if $_SUDO journalctl --vacuum-size=200M \
-            --vacuum-time=2weeks | tail -n 1 2> >(print_errors); then
-            end_journal "ok"
+          if { $_SUDO journalctl --vacuum-size=200M \
+            --vacuum-time=2weeks 2> >(print_errors); } | tail -n 1; then
+            end_msg "ok" "journal_label"
           else
-            end_journal "no"
+            end_msg "no" "journal_label"
           fi
         else
-          end_journal "no"
+          end_msg "no" "journal_label"
         fi
       else
-        if [[ $_LNG = ita ]]; then
-          echo "I file di log non occupano eccessivo spazio su disco."
-          end_journal "skip"
-        else
-          echo "Log files do not use significant disk space."
-          end_journal "skip"
-        fi
+        say "journal_small"
+        end_msg "skip" "journal_label"
       fi
     else
-      end_journal "no"
+      end_msg "no" "journal_label"
     fi
   fi
   echo
-  if [[ $_LNG = ita ]]; then
-    echo "Controllo dei log obsoleti in corso..."
-  else
-    echo "Checking obsolete log files..."
-  fi
-  function end_log {
-    if [[ $_LNG = ita ]]; then
-      end_msg "$1" "Pulizia file di log obsoleti"
-    else
-      end_msg "$1" "Obsolete log files cleaning"
-    fi
-  }
+  say "log_check"
   # Check classic log files, they are considered a thousand time heavier
   # because they are also obsolete if older than 90 days.
-  # Temporarely disable pipefail option, find often reports non critical errors.
+  # Temporarily disable pipefail option, find often reports non critical errors.
   set +o pipefail
   local i=0
-  local -a obsoletelogs=""
+  local -a obsoletelogs=()
   while IFS= read -r -d '' file; do
     obsoletelogs[i++]="$file"
   done < <(find /var/log -name journal -prune -o \( -type f -ctime +90 \
     -print0 \) 2>>"$logfile")
   set -o pipefail
-  if [[ -n ${obsoletelogs[0]} ]]; then
+  if [[ -n "${obsoletelogs[*]}" ]]; then
     # Print every obsolete log file
-    for i in "${obsoletelogs[@]}"; do
-      echo "$i"
-    done | column -x
-    if [[ $_LNG = ita ]]; then
-      qst_msg "no" "Ci sono ${#obsoletelogs[@]} file di log obsoleti, desideri rimuoverli" && sure=yes || sure=no
-    else
-      qst_msg "no" "There are ${#obsoletelogs[@]} obsolete log files, do you want to remove them" && sure=yes || sure=no
-    fi
+    printf '%s\n' "${obsoletelogs[@]}"
+    qst_msg "no" "log_q" "${#obsoletelogs[@]}" && sure=yes || sure=no
     if [[ $sure != no ]]; then
-      # Remove every residual file
-      # shellcheck disable=SC2068
-      if $_SUDO rm -f ${obsoletelogs[@]} 2> >(print_errors); then
-        end_log "ok"
+      # Remove every obsolete log file
+      if $_SUDO rm -f -- "${obsoletelogs[@]}" 2> >(print_errors); then
+        end_msg "ok" "log_label"
       else
-        end_log "no"
+        end_msg "no" "log_label"
       fi
     else
-      end_log "no"
+      end_msg "no" "log_label"
     fi
   else
-    if [[ $_LNG = ita ]]; then
-      echo "Non sono presenti file di log obsoleti."
-      end_log "skip"
-    else
-      echo "There are no obsolete log files."
-      end_log "skip"
-    fi
+    say "log_none"
+    end_msg "skip" "log_label"
   fi
   echo
-  if [[ $_LNG = ita ]]; then
-    echo "Stima dello spazio occupato da cache e miniature poco recenti in"\
-      "corso..."
-  else
-    echo "Calculating disk space taken by old cache and thumbnails..."
-  fi
+  say "cache_calc"
   # This part checks the existence of thumbnails and cache folders, then
   #  calculate the total space they take.
   # Disable pipefail option, because 'find' often exits with errors,
@@ -823,156 +974,103 @@ function clean_file {
   fi
   set -o pipefail
   if [[ $oldsize -gt 0 ]]; then
-    oldsize=$(human_size "$oldsize")
-    if [[ $_LNG = ita ]]; then
-      qst_msg "yes" "L'eliminazione di questi file libererà $oldsize di spazio su disco, vuoi procedere" && sure=yes || sure=no
-    else
-      qst_msg "yes" "The deletion of these files frees $oldsize of disk space, do you want to continue" && sure=yes || sure=no
-    fi
+    qst_msg "yes" "cache_q" "$(human_size "$oldsize")" && sure=yes || sure=no
     if [[ $sure != no ]]; then
       # Disable pipefail option because 'find' often report not critical errors
       set +o pipefail
       if [[ -d "$HOME/.thumbnails" ]]; then
         find "$HOME/.thumbnails" -type f -atime +30 -print0 2>/dev/null |\
           xargs -0 rm -f 2> >(print_errors)
-        find "$HOME/.thumbnails" -empty -type d -atime +30\
-          -print0 2>/dev/null | xargs -0 rm -rf 2> >(print_errors)
+        find "$HOME/.thumbnails" -empty -type d -atime +30 \
+          -exec rmdir -- {} + 2> >(print_errors) || true
       fi
       if [[ -d "$HOME/.cache" ]]; then
         find "$HOME/.cache" -type f -atime +30 -print0 2>/dev/null | \
           xargs -0 rm -f 2> >(print_errors)
-        find "$HOME/.cache" -empty -type d -atime +30 -print0 2>/dev/null | \
-          xargs -0 rm -rf 2> >(print_errors)
+        find "$HOME/.cache" -empty -type d -atime +30 \
+          -exec rmdir -- {} + 2> >(print_errors) || true
       fi
       set -o pipefail
-      if [[ $_LNG = ita ]]; then
-        end_msg "ok" "Pulizia cache e miniature"
-      else
-        end_msg "ok" "Thumbs and cache cleaning"
-      fi
+      end_msg "ok" "cache_label"
     else
-      if [[ $_LNG = ita ]]; then
-        end_msg "no" "Pulizia cache e miniature"
-      else
-        end_msg "no" "Thumbs and cache cleaning"
-      fi
+      end_msg "no" "cache_label"
     fi
   else
-    if [[ $_LNG = ita ]]; then
-      echo "Non c'è necessità di eliminare alcun"\
-        "file, le cartelle sono sufficientemente pulite."
-      end_msg "skip" "Pulizia cache e miniature"
-    else
-      echo "There is no need to delete any file,"\
-        "these folders are pretty clean."
-      end_msg "skip" "Thumbs and cache cleaning"
-    fi
+    say "cache_none"
+    end_msg "skip" "cache_label"
   fi
   echo
-  if [[ $_LNG = ita ]]; then
-    echo "Ricerca di file residui in corso..."
-  else
-    echo "Searching residual file..."
-  fi
+  say "resid_search"
   # Null separated output will be used just to have less problem with
   #  strange characters.
-  # Bash pipefail option is disabled temporarly, see previous comments.
+  # Bash pipefail option is disabled temporarily, see previous comments.
   set +o pipefail
-  local i=0
-  local -a residfiles=""
+  i=0
+  local -a residfiles=()
+  local -a prunes=(-name "*Steam*" -prune -o -path "$HOME/.cache" -prune -o \
+    -path "$HOME/.thumbnails" -prune -o -path "$HOME/.mozilla" -prune -o \
+    -path "$HOME/.thunderbird" -prune -o -path "*/.git" -prune -o)
   while IFS= read -r -d '' file; do
     residfiles[i++]="$file"
-  done < <(find "$HOME" -name "*Steam*" -prune -o -path\
-    "$HOME/.cache" -prune -o -path "$HOME/.thumbnails" -prune -o\
-    -path "$HOME/.mozilla" -prune -o -path "$HOME/.thunderbird" -prune\
-    -o -path "*/.git" -prune -o \( -type f -atime +1 -name "*~"\
+  done < <(find "$HOME" "${prunes[@]}" \( -type f -atime +1 -name "*~" \
     -user "$USER" -print0 \) 2>>"$logfile")
   while IFS= read -r -d '' file; do
     residfiles[i++]="$file"
-  done < <(find "$HOME" -name "*Steam*" -prune -o -path\
-    "$HOME/.cache" -prune -o -path "$HOME/.thumbnails" -prune -o\
-    -path "$HOME/.mozilla" -prune -o -path "$HOME/.thunderbird" -prune\
-    -o -path "*/.git" -prune -o \( -type f -atime +1 -name ".*.swp"\
+  done < <(find "$HOME" "${prunes[@]}" \( -type f -atime +1 -name ".*.swp" \
     -user "$USER" -print0 \) 2>>"$logfile")
   while IFS= read -r -d '' file; do
     residfiles[i++]="$file"
-  done < <(find "$HOME" -name "*Steam*" -prune -o -path\
-    "$HOME/.cache" -prune -o -path "$HOME/.thumbnails" -prune -o\
-    -path "$HOME/.mozilla" -prune -o -path "$HOME/.thunderbird" -prune\
-    -o -path "*/.git" -prune -o -name "Desktop.ini" -user "$USER"\
-    -print0 2>>"$logfile")
+  done < <(find "$HOME" "${prunes[@]}" -type f -name "Desktop.ini" \
+    -user "$USER" -print0 2>>"$logfile")
   while IFS= read -r -d '' file; do
     residfiles[i++]="$file"
-  done < <(find "$HOME" -name "*Steam*" -prune -o -path\
-    "$HOME/.cache" -prune -o -path "$HOME/.thumbnails" -prune -o\
-    -path "$HOME/.mozilla" -prune -o -path "$HOME/.thunderbird" -prune\
-    -o -path "*/.git" -prune -o -name "Thumbs.db" -user "$USER" -print0\
-    2>>"$logfile")
+  done < <(find "$HOME" "${prunes[@]}" -type f -name "Thumbs.db" \
+    -user "$USER" -print0 2>>"$logfile")
   set -o pipefail
-  if [[ -n ${residfiles[0]} ]]; then
+  if [[ -n "${residfiles[*]}" ]]; then
     # Print every residual file
-    for i in "${residfiles[@]}"; do
-      echo "$i"
-    done | column -x
+    printf '%s\n' "${residfiles[@]}"
     # Calculate space taken by residual files
-    local residsize=0
-    local filesize=0
+    local residsize=0 filesize=0
     for i in "${residfiles[@]}"; do
       filesize=$( du -b "$i" | cut -f 1 )
       residsize=$( echo "$residsize+$filesize" | bc )
     done
-    residsize=$(human_size "$residsize")
-    if [[ $_LNG = ita ]]; then
-      qst_msg "no" "Ci sono ${#residfiles[@]} file residui che occupano $residsize di spazio su disco, desideri rimuoverli" && sure=yes || sure=no
-    else
-      qst_msg "no" "There are ${#residfiles[@]} residual files that take $residsize of disk space, do you want to remove them" && sure=yes || sure=no
-    fi
+    qst_msg "no" "resid_q" "${#residfiles[@]}" "$(human_size "$residsize")" \
+      && sure=yes || sure=no
     if [[ $sure != no ]]; then
-      # Remove every residual file
+      # Remove every residual file, a failure on one file is not fatal
+      local notremoved=0
       for i in "${residfiles[@]}"; do
-        rm -f "$i" 2> >(print_errors)
+        rm -f -- "$i" 2> >(print_errors) || notremoved=1
       done
-      if [[ $_LNG = ita ]]; then
-        end_msg "ok" "Pulizia file residui"
-      else
-        end_msg "ok" "Residual files cleaning"
+      if [[ $notremoved = 1 ]]; then
+        end_msg "warn" "resid_partial"
       fi
+      end_msg "ok" "resid_label"
     else
-      if [[ $_LNG = ita ]]; then
-        end_msg "no" "Pulizia file residui"
-      else
-        end_msg "no" "Residual files cleaning"
-      fi
+      end_msg "no" "resid_label"
     fi
   else
-    if [[ $_LNG = ita ]]; then
-      echo "Non sono presenti file residui."
-      end_msg "skip" "Pulizia file residui"
-    else
-      echo "There are no residual files."
-      end_msg "skip" "Residual files cleaning"
-    fi
+    say "resid_none"
+    end_msg "skip" "resid_label"
   fi
   echo
-  if [[ $_LNG = ita ]]; then
-    echo "Stima dimensioni dei file nel cestino in corso..."
-  else
-    echo "Checking trash files size..."
-  fi
-  if [[ -d "$HOME/.local/share/Trash/files" ]]; then
-    # Bash pipefail option is disabled temporarly, see previous comments.
+  say "trash_calc"
+  local trash_dir="${XDG_DATA_HOME:-$HOME/.local/share}/Trash"
+  if [[ -d "$trash_dir/files" ]]; then
+    # Bash pipefail option is disabled temporarily, see previous comments.
     set +o pipefail
-    local i=0
-    local -a trashfiles=""
+    i=0
+    local -a trashfiles=()
     while IFS= read -r -d '' file; do
       trashfiles[i++]="$file"
-    done < <(find "$HOME/.local/share/Trash/files" -mindepth 1\
+    done < <(find "$trash_dir/files" -mindepth 1 \
       -maxdepth 1 -print0 2>>"$logfile")
     set -o pipefail
     local trashsize=0
-    if [[ -n ${trashfiles[0]} ]]; then
-      local filename=""
-      local filesize=0
+    if [[ -n "${trashfiles[*]}" ]]; then
+      local filename filesize
       # This for loop counts total space taken by files and prints every
       #  file name next to the file size.
       for i in "${trashfiles[@]}"; do
@@ -980,7 +1078,7 @@ function clean_file {
         filesize=$( du -bs "$i" | cut -f 1 )
         trashsize=$( echo "$trashsize+$filesize" | bc )
         filesize=$( human_size "$filesize" )
-        echo -ne "   $filesize   \\t"
+        echo -ne "   $filesize   \t"
         if [[ -d "$i" ]]; then
           filename+="/"
           echo "${_BOLD}$filename${_NORMAL}"
@@ -988,329 +1086,121 @@ function clean_file {
           echo "$filename"
         fi
       done
-      trashsize=$(human_size "$trashsize")
-      if [[ $_LNG = ita ]]; then
-        qst_msg "no" "Sono presenti ${#trashfiles[@]} elementi che occupano $trashsize di spazio sul disco, desideri eliminarli definitivamente" && sure=yes || sure=no
-      else
-        qst_msg "no" "There are ${#trashfiles[@]} items that take $trashsize of disk space, do you want do definetely delete them" && sure=yes || sure=no
-      fi
+      qst_msg "no" "trash_q" "${#trashfiles[@]}" "$(human_size "$trashsize")" \
+        && sure=yes || sure=no
       if [[ $sure != no ]]; then
-        rm -rf "$HOME/.local/share/Trash/files" 2> >(print_errors)
-        rm -rf "$HOME/.local/share/Trash/info" 2> >(print_errors)
-        if [[ $_LNG = ita ]]; then
-          end_msg "ok" "Pulizia cestino"
-        else
-          end_msg "ok" "Trash cleaning"
-        fi
+        find "$trash_dir/files" "$trash_dir/info" -mindepth 1 -delete \
+          2> >(print_errors) || true
+        end_msg "ok" "trash_label"
       else
-        if [[ $_LNG = ita ]]; then
-          end_msg "no" "Pulizia cestino"
-        else
-          end_msg "no" "Trash cleaning"
-        fi
+        end_msg "no" "trash_label"
       fi
     else
-      if [[ $_LNG = ita ]]; then
-        echo "Il cestino è completamente vuoto, non c'è alcun bisogno di svuotarlo."
-        end_msg "skip" "Pulizia cestino"
-      else
-        echo "Trash is completely empty, there is no need to clean it."
-        end_msg "skip" "Trash cleaning"
-      fi
+      say "trash_none"
+      end_msg "skip" "trash_label"
     fi
   else
-    if [[ $_LNG = ita ]]; then
-      echo "Il cestino è completamente vuoto, non c'è alcun bisogno di svuotarlo."
-      end_msg "skip" "Pulizia cestino"
-    else
-      echo "Trash is completely empty, there is no need to clean it."
-      end_msg "skip" "Trash cleaning"
-    fi
+    say "trash_none"
+    end_msg "skip" "trash_label"
   fi
 }
 
 #
-# Function containing pacman troubleshooting
+# Function containing pacman troubleshooting: it only prints advice, it runs
+#  no command on its own.
 #
 function trouble_shoot {
-  echo -e "\\nStart trouble_shoot()\\n" >> "$logfile"
+  echo -e "\nStart trouble_shoot()\n" >> "$logfile"
   local again=true
   local twidth
   twidth=$(tput cols)
-while [[ $again = true ]]; do
-  clear
-  if [[ $_LNG = ita ]]; then
-    echo -e "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD} Indicare quale di"\
-      "questi messaggi restituisce il gestore di pacchetti:\\n${_NORMAL}"\
-      | fmt -w "$twidth"
-    echo "${_BOLD}[1] ->${_NORMAL} errore: impossibile eseguire"\
-      "l'operazione richiesta (file in conflitto)" | fmt -w "$twidth"
-    echo "${_BOLD}[2] ->${_NORMAL} errore: impossibile eseguire"\
-      "l'operazione richiesta (il pacchetto non è valido oppure è"\
-      "corrotto (firma PGP))" | fmt -w "$twidth"
-    echo "${_BOLD}[3] ->${_NORMAL} errore: impossibile scaricare il"\
-      "pacchetto '...' da ..." | fmt -w "$twidth"
-    echo "${_BOLD}[4] ->${_NORMAL} errore: impossibile bloccare il"\
-      "database: File già esistente" | fmt -w "$twidth"
-    echo "${_BOLD}[5] ->${_NORMAL} warning: pkgname: local (1.15.3-2) is newer"\
-      "than reponame (1.15.3-1)" | fmt -w "$twidth"
-    echo -e "\\nSe il problema non è qui elencato si consiglia di chiedere"\
-      "aiuto sul forum online della propria distribuzione."\
-      | fmt -w "$twidth"
-    echo "${_BOLD}[q|0] ->${_NORMAL} Torna al menù principale"
-    echo -en "\\n${_BOLD}Opzione: ${_NORMAL}"
-    read -r -n1 sure
-    case $sure in
-      q|0)   again=false
+  while [[ $again = true ]]; do
+    clear
+    fmt -w "$twidth" <<< "${MSG[ts_intro]}"
+    local i key
+    for i in 1 2 3 4 5; do
+      printf '%s[%s] ->%s %s\n' "$_BOLD" "$i" "$_NORMAL" "${MSG[ts_opt_$i]}" \
+        | fmt -w "$twidth"
+    done
+    fmt -w "$twidth" <<< "${MSG[ts_footer]}"
+    printf '%s[q|0] ->%s %s\n' "$_BOLD" "$_NORMAL" "${MSG[ts_quit]}"
+    # shellcheck disable=SC2059
+    printf -- "${MSG[ts_option]}${_BOLD}${_NORMAL}"
+    read -r -n1 key || key=q
+    case $key in
+      q|0) again=false
         ;;
-      1)  echo ; echo
-        echo "Questo messaggio di errore compare quando il gestore"\
-          "di pacchetti si accorge che per installare un determinato"\
-          "pacchetto sarebbe necessario sovrascrivere un file già"\
-          "presente nel sistema. Il nome del file in questione viene"\
-          "stampato insieme al messaggio di errore." | fmt -w "$twidth"
-        echo "Ci sono due possibili soluzioni:" | fmt -w "$twidth"
-        echo "-> se vengono segnalati solo pochi file è possibile"\
-          "rimuoverli manualmente tramite il comando 'sudo rm"\
-          "/percorso/completo/file';" | fmt -w "$twidth"
-        echo "-> se i file sono molto numerosi è possibile"\
-          "automatizzare il processo dando al gestore di pacchetti"\
-          "il permesso di sovrascrivere i file in conflitto, questa"\
-          "opzione va utilizzata il meno possibile perché può avere"\
-          "effetti collaterali anche gravi, per utilizzarla bisogna"\
-          "lanciare il seguente comando di installazione fornendo il"\
-          "nome del pacchetto che causa il problema e il percorso dei"\
-          "file che causano il conflitto 'sudo pacman -S --overwrite"\
-          "percorsofile nomepacchetto'. Per maggiori informazioni"\
-          "consultare il manuale di 'pacman'." | fmt -w "$twidth"
+      [1-5])
+        echo ; echo
+        fmt -w "$twidth" <<< "${MSG[ts_help_$key]}"
+        if [[ $key = 2 ]]; then
+          # Refresh the keyring first; 'manjaro-keyring' exists only on Manjaro.
+          echo "  sudo pacman -Sy archlinux-keyring"
+          echo "  sudo rm -r /etc/pacman.d/gnupg"
+          echo "  sudo pacman-key --init"
+          echo "  sudo pacman-key --populate arch"
+          echo "  sudo pacman-key --refresh-keys"
+        fi
         echo
-        echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
+        echo -n "${MSG[ts_press]}"
+        read -rs -n1 || true
         ;;
-      2)  echo ; echo
-        echo "Questo messaggio di errore segnala l'impossibilità di"\
-          "verificare correttamente la provenienza di un pacchetto."\
-          | fmt -w "$twidth"
-        echo "Generalmente può essere risolto lanciando il seguenti"\
-          "comandi:" | fmt -w "$twidth"
-        echo "  sudo rm -r /etc/pacman.d/gnupg"
-        echo "  sudo pacman -Sy gnupg archlinux-keyring manjaro-keyring"
-        echo "  sudo pacman-key --init"
-        echo "  sudo pacman-key --populate arch manjaro"
-        echo "  sudo pacman-key --refresh-keys"
-        echo
-        echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
+      *)
+        echo ; echo
+        # shellcheck disable=SC2059
+        printf -- "${MSG[ts_bad]}" "$key" | fmt -w "$twidth"
+        read -rs -n1 || true
         ;;
-      3)  echo ; echo
-        echo "Questo messaggio di errore compare quando il gestore"\
-          "di pacchetti non riesce a scaricare dai repository online"\
-          "i database o i pacchetti richiesti." | fmt -w "$twidth"
-        echo "La prima cosa da verificare è la corretta connessione"\
-          "ad una rete internet del sistema in uso." | fmt -w "$twidth"
-        echo "Se il sistema risulta connesso ad internet ma il"\
-          "problema persiste è probabile che il gestore di pacchetti"\
-          "si stia rivolgendo ad un server non funzionante oppure"\
-          "obsoleto, è quindi necessario generare una nuova lista"\
-          "dei mirror; sui sistemi Manjaro Linux è possibile farlo"\
-          "tramite 'pacman-mirrors'." | fmt -w "$twidth"
-        echo "Il comando consigliato per generare velocemente una"\
-          "nuova lista dei mirror è 'sudo pacman-mirrors -f10'."\
-          | fmt -w "$twidth"
-        echo
-        echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
-        ;;
-      4)  echo ; echo
-        echo "Questo messaggio di errore segnala la presenza di un"\
-          "file di lock, che indica un'operazione in corso da parte"\
-          "del gestore di pacchetti, a volte questo file non viene"\
-          "correttamente cancellato e rimane nonostante non ci sia"\
-          "alcuna operazione in corso." | fmt -w "$twidth"
-        echo "Dopo aver controllato che non ci sia alcun processo"\
-          "di installazione/aggiornamento in atto (sia da parte di"\
-          "pacman sia da parte dei gestori software da interfaccia"\
-          "grafica) è possibile eliminare il file di lock lanciando"\
-          "il comando 'sudo rm /var/lib/pacman/db.lck'."\
-          | fmt -w "$twidth"
-        echo
-        echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
-        ;;
-      5)  echo ; echo
-        echo "Questo messaggio avverte l'utente che un pacchetto tra"\
-          "quelli installati è ad una versione più recente di quella"\
-          "presente nei repository di riferimento della propria"\
-          "distribuzione. La scelta migliore è di reinstallare il"\
-          "pacchetto indicato nel messaggio, se i pacchetti sono più"\
-          "di uno è possibile reinstallarli manualmente uno per volta"\
-          "oppure eseguire una sincronizzazione automatica con le versioni"\
-          "nei repository attraverso il comando 'sudo pacman -Syuu'."\
-          | fmt -w "$twidth"
-        echo
-        echo -n "Premi un tasto qualsiasi per continuare. "
-        read -rs -n1
-        ;;
-      *)  echo ; echo
-        echo -n "Non esiste l'opzione '$sure'. Premi un tasto"\
-          "qualsiasi per continuare. " | fmt -w "$twidth"
-        read -rs -n1
     esac
-  else
-    echo -e "${_BOLD}${_YELLOW}>>${_NORMAL}${_BOLD} Select the error"\
-      "message printed by the package manager:\\n${_NORMAL}"\
-      | fmt -w "$twidth"
-    echo "${_BOLD}[1] ->${_NORMAL} error: failed to commit transaction"\
-      "(conflicting files)" | fmt -w "$twidth"
-    echo "${_BOLD}[2] ->${_NORMAL} error: failed to commit transaction"\
-      "(invalid or corrupted package (PGP signature))" | fmt -w "$twidth"
-    echo "${_BOLD}[3] ->${_NORMAL} error: failed retrieving file '...'"\
-      "from ..." | fmt -w "$twidth"
-    echo "${_BOLD}[4] ->${_NORMAL} error: failed to init transaction"\
-      "(unable to lock database)" | fmt -w "$twidth"
-    echo "${_BOLD}[5] ->${_NORMAL} warning: pkgname: local (1.15.3-2) is newer"\
-      "than reponame (1.15.3-1)" | fmt -w "$twidth"
-    echo -e "\\nIf the problem is not listed here ask to your"\
-      "distribution's online forum for help." | fmt -w "$twidth"
-    echo "${_BOLD}[q|0] ->${_NORMAL} Return to main menu"
-    echo -en "\\n${_BOLD}Option: ${_NORMAL}"
-    read -r -n1 sure
-    case $sure in
-      q|0)   again=false
-        ;;
-      1)  echo ; echo
-        echo "This error message appears when the pckage manager needs"\
-          "to overwrite an existing file in order to install a"\
-          "certain package. The file name is printed in the error"\
-          "message." | fmt -w "$twidth"
-        echo "There are two possible solutions:"
-        echo "-> if there are only a few conflicting files, they can"\
-          "be removed manually with 'sudo rm /path/to/file';"\
-          | fmt -w "$twidth"
-        echo "-> if there are many conflicting files it is possible to"\
-          "give pacman permission to overwrite them; however this"\
-          "option can be dangerous and should be used only when"\
-          "necessary; to use it read from the error message the name"\
-          "of the package and the path to conflicting files, then"\
-          "execute 'sudo pacman -S --overwrite pathtofile packagename'."\
-          "More information in 'pacman' manual." | fmt -w "$twidth"
-        echo
-        echo -n "Press any key to continue. "
-        read -rs -n1
-        ;;
-      2)  echo ; echo
-        echo "This error message appears if pacman fails to verify the"\
-          "source of a package." | fmt -w "$twidth"
-        echo "These commands should solve the problem:"
-        echo "  sudo rm -r /etc/pacman.d/gnupg"
-        echo "  sudo pacman -Sy gnupg archlinux-keyring manjaro-keyring"
-        echo "  sudo pacman-key --init"
-        echo "  sudo pacman-key --populate arch manjaro"
-        echo "  sudo pacman-key --refresh-keys"
-        echo
-        echo -n "Press any key to continue. "
-        read -rs -n1
-        ;;
-      3)  echo ; echo
-        echo "This error message appears if pacman fails to download"\
-          "needed packages or database from online repository."\
-          | fmt -w "$twidth"
-        echo "Verify first that your system is properly connected to a"\
-          "network." | fmt -w "$twidth"
-        echo "If the problem persists, it is possible that pacman is"\
-          "trying to download files from a non working or obsolete"\
-          "server, in this case the mirror list should be updated;"\
-          "in a Manjaro Linux system you can use 'pacman-mirrors' to"\
-          "accomplish that." | fmt -w "$twidth"
-        echo "To generate a new mirrorlist in few seconds the"\
-          "suggested command is 'sudo pacman-mirrors -f10'."\
-          | fmt -w "$twidth"
-        echo
-        echo -n "Press any key to continue. "
-        read -rs -n1
-        ;;
-      4)  echo ; echo
-        echo "This error message appears when pacman finds a lock"\
-          "file, which indicates that a package management"\
-          "transaction is in progress; however sometimes such files"\
-          "remain also after the transaction is finished."\
-          | fmt -w "$twidth"
-        echo "After making sure that no package management process"\
-          "(from pacman or from any graphical package management"\
-          "software) is in progress, then the lock file can be"\
-          "removed launching 'sudo rm /var/lib/pacman/db.lck'."\
-          | fmt -w "$twidth"
-        echo
-        echo -n "Press any key to continue. "
-        read -rs -n1
-        ;;
-      5)  echo ; echo
-        echo "This warning message appears when an installed package"\
-          "has a version newer than the one in your distribution's"\
-          "repository. The simplest solution is to reinstall the"\
-          "package mentioned in the warning message, if there are"\
-          "multiple packages in this situation you can reinstall them"\
-          "one by one manually or launch an automatic synchronization"\
-          "with the repository with the command 'sudo pacman -Syuu'."\
-          | fmt -w "$twidth"
-        echo
-        echo -n "Press any key to continue. "
-        read -rs -n1
-        ;;
-      *)  echo ; echo
-        echo -n "There is no '$sure' option. Press any key to"\
-          "continue. " | fmt -w "$twidth"
-        read -rs -n1
-    esac
-  fi
-done
+  done
 }
 
 #
 # This function prints the menu and handles choice of different options.
 #
 function main {
-  local sure
+  local sure entry num label
   while true; do
     clear
-    unset sure
+    sure=""
 
     echo
     echo "                ┌─── ┐   ┐"
     echo "                │    │   │"
     echo "                └────└───┘"
     echo "            cleanupdate v0.8.2"
-    if [[ $_LNG = ita ]]; then
-      echo " ┌────────────────────────────────────────┐"
-      echo " │    1.  Aggiorna e pulisci tutto        │"
-      echo " │    2.  Aggiorna il sistema             │"
-      echo " │    3.  Pulisci i pacchetti             │"
-      echo " │    4.  Pulisci i file                  │"
-      echo " │                                        │"
-      echo " │    7.  Risoluzione problemi frequenti  │"
-      echo " │    8.  Documentazione                  │"
-      echo " │    9.  Cambia lingua (eng|${_BOLD}ita${_NORMAL})         │"
-      echo " │  q|0.  ESCI                            │"
-      echo " └────────────────────────────────────────┘"
-      echo
-      echo -n " Seleziona un'opzione : "
-    else
-      echo " ┌────────────────────────────────────────┐"
-      echo " │    1.  Update and clean everything     │"
-      echo " │    2.  Update system                   │"
-      echo " │    3.  Clean packages                  │"
-      echo " │    4.  Clean files                     │"
-      echo " │                                        │"
-      echo " │    7.  Solve commmon errors            │"
-      echo " │    8.  Documentation                   │"
-      echo " │    9.  Change language (${_BOLD}eng${_NORMAL}|ita)       │"
-      echo " │  q|0.  QUIT                            │"
-      echo " └────────────────────────────────────────┘"
-      echo
-      echo -n " Select an option : "
-    fi
-    read -rs -n1 sure
-    case $sure in
+    echo " ┌────────────────────────────────────────┐"
+    for entry in 1 2 3 4 "" 7 8 9 q; do
+      if [[ -z $entry ]]; then
+        printf ' │%40s│\n' ""
+        continue
+      fi
+      if [[ $entry = q ]]; then
+        num="q|0."
+        label=${MSG[menu_quit]}
+      else
+        num="$entry."
+        label=${MSG[menu_$entry]}
+        if [[ $entry = 9 ]]; then
+          # shellcheck disable=SC2059
+          printf -v label "$label" "$_LNG"
+        fi
+      fi
+      # bash pads printf fields by bytes, so the padding of a label with
+      #  non-ASCII letters is computed here by characters.
+      local pad=$(( 34 - ${#label} ))
+      (( pad < 0 )) && pad=0
+      printf -v num '%4s' "$num"
+      printf ' │%s  %s%*s│\n' "$num" "$label" "$pad" ''
+    done
+    echo " └────────────────────────────────────────┘"
+    echo
+    echo -n "${MSG[menu_select]}"
+    # A closed stdin is like choosing to quit
+    read -rs -n1 sure || sure=q
+    # The functions reuse the global variable "sure" for their own answers.
+    local choice=$sure
+    case $choice in
       1)
         clear
         sys_update
@@ -1318,46 +1208,18 @@ function main {
         clean_pkg
         echo
         clean_file
-        echo
-        if [[ $_LNG = ita ]]; then
-          echo -n "Finito! Premi un tasto qualsiasi per continuare. "
-        else
-          echo -n "Finished! Press any key to continue. "
-        fi
-        read -rs -n1
         ;;
       2)
         clear
         sys_update
-        echo
-        if [[ $_LNG = ita ]]; then
-          echo -n "Finito! Premi un tasto qualsiasi per continuare. "
-        else
-          echo -n "Finished! Press any key to continue. "
-        fi
-        read -rs -n1
         ;;
       3)
         clear
         clean_pkg
-        echo
-        if [[ $_LNG = ita ]]; then
-          echo -n "Finito! Premi un tasto qualsiasi per continuare. "
-        else
-          echo -n "Finished! Press any key to continue. "
-        fi
-        read -rs -n1
         ;;
       4)
         clear
         clean_file
-        echo
-        if [[ $_LNG = ita ]]; then
-          echo -n "Finito! Premi un tasto qualsiasi per continuare. "
-        else
-          echo -n "Finished! Press any key to continue. "
-        fi
-        read -rs -n1
         ;;
       7)
         clear
@@ -1365,50 +1227,48 @@ function main {
         ;;
       8)
         clear
-        if [[ $_LNG = ita ]]; then
-          if ! man -L it -E UTF-8 cleanupdate 2> >(print_errors); then
-            echo "Controllare le impostazioni di lingua del"\
-              "sistema." | print_errors
-            echo -n "Premi un tasto qualsiasi per continuare."
-            read -rs -n1
-          fi
-        else
-          if ! man -L en -E UTF-8 cleanupdate 2> >(print_errors); then
-            echo "Check the system's locale setting." | print_errors
-            echo -n "Press any key to continue. "
-            read -rs -n1
-          fi
+        if ! man -L "$_MAN_LNG" -E UTF-8 cleanupdate 2> >(print_errors); then
+          say "err_man" | print_errors
+          echo -n "${MSG[ts_press]}"
+          read -rs -n1 || true
         fi
         ;;
       9)
-        if [[ $_LNG = ita ]]; then
-          _LNG="eng"
-        else
-          _LNG="ita"
-        fi
+        # Switch to the next language of the list
+        local i
+        for i in "${!LNG_LIST[@]}"; do
+          if [[ ${LNG_LIST[$i]} = "$_LNG" ]]; then
+            _LNG=${LNG_LIST[$(( (i + 1) % ${#LNG_LIST[@]} ))]}
+            break
+          fi
+        done
+        load_messages "$_LNG"
         ;;
       q|0)
         # Clear trap rules
         trap - EXIT
         # Clear terminal, scrollback included
-        clear && echo -en "\\e[3J"
+        clear && echo -en "\e[3J"
         if [[ "$_SUDO" = pkexec ]]; then
           # Kill pkttyagent process
-          kill "$_PKPID"
+          kill "$_PKPID" 2> /dev/null || true
         fi
         exit 0
         ;;
       *)
         echo
         echo
-        if [[ $_LNG = ita ]]; then
-          echo -n " Non esiste l'opzione '$sure'. Premi un tasto"\
-            "qualsiasi per continuare. "
-        else
-          echo -n " There is no '$sure' option. Press any key to"\
-            "continue. "
-        fi
-        read -rs -n1
+        # shellcheck disable=SC2059
+        printf -- "${MSG[menu_bad]}" "$choice"
+        read -rs -n1 || true
+        ;;
+    esac
+    case $choice in
+      1|2|3|4)
+        echo
+        echo -n "${MSG[finished]}"
+        read -rs -n1 || true
+        ;;
     esac
   done
 }
@@ -1418,25 +1278,17 @@ function main {
 # Enable debug
 # set -x
 
-# Initialise logfile with current date and time.
-logfile="/tmp/cleanupdate.log"
-echo -e "\\n$(date -R) --- Cleanupdate errors log\\n" >> "$logfile"
-
 check_args "$@"
 
 # Launch the long search for residual file and put everything in background,
 #  this way the second execution will be faster on hard disk, because everything
 #  is already in cache.
-if ! (find "$HOME" -name "*Steam*" -prune -o -path "$HOME/.cache" -prune -o\
+(find "$HOME" -name "*Steam*" -prune -o -path "$HOME/.cache" -prune -o\
   -path "$HOME/.thumbnails" -prune -o -path "$HOME/.mozilla" -prune -o\
   -path "$HOME/.thunderbird" -prune -o -path "*/.git" -prune -o\
-  -print >/dev/null 2>>"$logfile" &) ; then
-  echo "Errors running initial background 'find' job." >> "$logfile"
-fi
+  -print >/dev/null 2>>"$logfile" &)
 
 main
 
 # Disable debug
 # set +x
-
-exit 1
