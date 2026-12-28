@@ -1,14 +1,17 @@
 [Desktop Entry]
-Version=0.8.1
+Version=1.0
 Name=cleanupdate
 Type=Application
 Comment=Clean and Update System
-Comment[it]=Aggiorna e Pulisce il Sistema
+Comment[it]=Aggiorna e pulisce il sistema
+Comment[ru]=Обновление и очистка системы
 Terminal=true
 Exec=cleanupdate
 Icon=cleanupdate
 Categories=ConsoleOnly;System;
 GenericName=System Maintenance Helper
 GenericName[it]=Manutenzione del Sistema
+GenericName[ru]=Помощник обслуживания системы
 Keywords=system;update;clean;
 Keywords[it]=sistema;aggiornamenti;pulizia;
+Keywords[ru]=система;обновление;очистка;
